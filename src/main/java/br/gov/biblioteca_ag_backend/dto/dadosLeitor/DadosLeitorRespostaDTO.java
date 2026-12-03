@@ -3,11 +3,11 @@ package br.gov.biblioteca_ag_backend.dto.dadosLeitor;
 import br.gov.biblioteca_ag_backend.model.DadosLeitor;
 
 import java.time.LocalDate;
-
 public record DadosLeitorRespostaDTO(
         Long id,
         Long id_usuario,
         LocalDate dataNascimento,
+        boolean menorDeDozeAnos,
         String logradouro,
         String numero,
         String complemento,
