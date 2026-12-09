@@ -5,6 +5,7 @@ import br.gov.biblioteca_ag_backend.service.UsuarioService;
 import br.gov.biblioteca_ag_backend.validation.RequestValidator;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,16 +22,19 @@ public class UsuarioController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<List<UsuarioRespostaDTO>> listarTodos() {
         return ResponseEntity.ok(usuarioService.listarTodos());
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<UsuarioResumoDTO> buscarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(usuarioService.buscarPorId(id));
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<UsuarioRespostaDTO> cadastrar(@RequestBody CriarUsuarioDTO dto) {
         requestValidator.validar(dto);
 
@@ -38,6 +42,7 @@ public class UsuarioController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<UsuarioRespostaDTO> atualizarCompleto(@PathVariable Long id, @RequestBody AtualizarUsuarioCompletoDTO dto) {
         requestValidator.validar(dto);
 
@@ -45,6 +50,7 @@ public class UsuarioController {
     }
 
     @PatchMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<UsuarioRespostaDTO> atualizar(@PathVariable Long id, @RequestBody AtualizarUsuarioDTO dto) {
         requestValidator.validar(dto);
 
@@ -52,6 +58,7 @@ public class UsuarioController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<Void> deletar(@PathVariable Long id) {
         usuarioService.excluir(id);
 

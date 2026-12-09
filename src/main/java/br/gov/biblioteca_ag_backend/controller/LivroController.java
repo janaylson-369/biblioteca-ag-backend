@@ -11,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,16 +30,19 @@ public class LivroController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<LivroResumoDTO> procurarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(livroService.buscarPorId(id));
     }
 
     @GetMapping()
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<List<LivroRespostaDTO>> listarTodos() {
         return ResponseEntity.ok(livroService.listarTodos());
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<LivroRespostaDTO> cadastrar(
             @RequestPart(value = "capa", required = false) MultipartFile capa,
             @RequestPart("dados") CriarLivroDTO dto) {
@@ -51,6 +55,7 @@ public class LivroController {
     }
 
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<LivroRespostaDTO> atualizarCompleto(
             @PathVariable Long id,
             @RequestPart("dados") CriarLivroDTO dto,
@@ -63,6 +68,7 @@ public class LivroController {
     }
 
     @PatchMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<LivroRespostaDTO> atualizar(
             @PathVariable Long id,
             @RequestPart("dados") AtualizarLivroDTO dto,
@@ -75,6 +81,7 @@ public class LivroController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<Void> excluir(@PathVariable Long id) {
         livroService.deletar(id);
         return ResponseEntity.noContent().build();

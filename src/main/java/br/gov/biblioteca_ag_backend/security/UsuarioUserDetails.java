@@ -2,6 +2,7 @@ package br.gov.biblioteca_ag_backend.security;
 
 import br.gov.biblioteca_ag_backend.enums.TipoUsuario;
 import br.gov.biblioteca_ag_backend.model.Usuario;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -10,9 +11,11 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.List;
 
+@Getter
 public class UsuarioUserDetails implements UserDetails {
 
-    private Usuario usuario;
+    // Permite recuperar a entidade original no Controller/Service quando necessário
+    private final Usuario usuario;
 
     public UsuarioUserDetails(Usuario usuario) {
         this.usuario = usuario;
@@ -22,14 +25,14 @@ public class UsuarioUserDetails implements UserDetails {
     public Collection<? extends GrantedAuthority> getAuthorities() {
         if (usuario.getTipoUsuario() == TipoUsuario.ADMIN) return List.of(
                 new SimpleGrantedAuthority("ROLE_ADMIN"),
-                new SimpleGrantedAuthority("ROLE_FUNCIONARIO"),
-                new SimpleGrantedAuthority("ROLE_USUARIO"));
+                new SimpleGrantedAuthority("ROLE_BIBLIOTECARIO"),
+                new SimpleGrantedAuthority("ROLE_LEITOR"));
 
         if (usuario.getTipoUsuario() == TipoUsuario.BIBLIOTECARIO) return List.of(
-                new SimpleGrantedAuthority("ROLE_FUNCIONARIO"),
-                new SimpleGrantedAuthority("ROLE_USUARIO"));
+                new SimpleGrantedAuthority("ROLE_BIBLIOTECARIO"),
+                new SimpleGrantedAuthority("ROLE_LEITOR"));
 
-        return List.of(new SimpleGrantedAuthority("ROLE_USUARIO"));
+        return List.of(new SimpleGrantedAuthority("ROLE_LEITOR"));
     }
 
     @Override
@@ -60,11 +63,6 @@ public class UsuarioUserDetails implements UserDetails {
     @Override
     public boolean isEnabled() {
         return this.usuario.isAtivo();
-    }
-
-    // Permite recuperar a entidade original no Controller/Service quando necessário
-    public Usuario getUsuario() {
-        return usuario;
     }
 
 }

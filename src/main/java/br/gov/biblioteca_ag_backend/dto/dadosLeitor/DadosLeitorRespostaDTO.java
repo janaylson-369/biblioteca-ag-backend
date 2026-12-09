@@ -15,13 +15,14 @@ public record DadosLeitorRespostaDTO(
 ) {
     public static DadosLeitorRespostaDTO fromEntity(DadosLeitor dl) {
         return new DadosLeitorRespostaDTO(
-          dl.getId(),
-          dl.getUsuario().getIdUsuario(),
-          dl.getDataNascimento(),
-          dl.getLogradouro(),
-          dl.getNumero(),
-          dl.getComplemento(),
-          dl.getBairro()
+                dl.getId(),
+                dl.getUsuario().getIdUsuario(),
+                dl.getDataNascimento(),
+                dl.isMenorDeDozeAnos(),
+                dl.getLogradouro(),
+                dl.getNumero(),
+                dl.getComplemento(),
+                dl.getBairro()
         );
     }
 }

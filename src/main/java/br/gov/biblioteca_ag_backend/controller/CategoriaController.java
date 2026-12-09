@@ -8,6 +8,7 @@ import br.gov.biblioteca_ag_backend.validation.RequestValidator;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,16 +26,19 @@ public class CategoriaController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<CategoriaResumoDTO> buscarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(categoriaService.buscarPorId(id));
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<List<CategoriaRespostaDTO>> listarTodos() {
         return ResponseEntity.ok(categoriaService.listarTodos());
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<CategoriaRespostaDTO> cadastrar(@RequestBody CriarCategoriaDTO dto) {
 
         requestValidator.validar(dto);
@@ -45,6 +49,7 @@ public class CategoriaController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<CategoriaRespostaDTO> atualizar(@PathVariable Long id, @RequestBody CriarCategoriaDTO dto) {
         requestValidator.validar(dto);
 
@@ -54,6 +59,7 @@ public class CategoriaController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<Void> deletar(@PathVariable Long id) {
         categoriaService.excluir(id);
 

@@ -8,9 +8,9 @@ import java.util.List;
 
 public interface ReservaRepository extends JpaRepository<Reserva, Long> {
 
-    List<Reserva> findByUsuario_Id(Long idUsuario);
+    List<Reserva> findByUsuarioIdUsuario(Long idUsuario);
 
-    List<Reserva> findByLivro_Id(Long idLivro);
+    List<Reserva> findByLivroId(Long idLivro);
 
     List<Reserva> findByStatus(StatusReserva statusReserva);
 }
