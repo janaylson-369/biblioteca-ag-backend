@@ -4,24 +4,25 @@ import br.gov.biblioteca_ag_backend.enums.StatusExemplar;
 import br.gov.biblioteca_ag_backend.model.Exemplar;
 
 public record ExemplarResumoDTO(
-        Long id,
 
+        Long id,
         Long id_livro,
         String titulo,
-
-        String localizaoEstante,
-
+        String localizacaoEstante,
         String nTombamento,
-        StatusExemplar statusExemplar
+        StatusExemplar status
+
 ) {
-    public static ExemplarResumoDTO fromEntity (Exemplar ex) {
+
+    public static ExemplarResumoDTO fromEntity(Exemplar exemplar) {
+
         return new ExemplarResumoDTO(
-                ex.getId(),
-                ex.getLivro().getId(),
-                ex.getLivro().getTitulo(),
-                ex.getLocalizacaoEstante(),
-                ex.getNTombamento(),
-                ex.getStatus()
+                exemplar.getId(),
+                exemplar.getLivro().getId(),
+                exemplar.getLivro().getTitulo(),
+                exemplar.getLocalizacaoEstante(),
+                exemplar.getNTombamento(),
+                exemplar.getStatus()
         );
     }
 }

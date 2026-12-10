@@ -1,8 +1,11 @@
 package br.gov.biblioteca_ag_backend.model;
 
 import br.gov.biblioteca_ag_backend.enums.StatusExemplar;
+
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -26,19 +29,25 @@ public class Exemplar {
     @NotNull
     private Livro livro;
 
-    @OneToMany(mappedBy = "exemplar",fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "exemplar", fetch = FetchType.LAZY)
     private List<Emprestimo> emprestimos = new ArrayList<>();
 
     private String localizacaoEstante;
 
+    @NotNull(message = "O status do exemplar é obrigatório.")
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     private StatusExemplar status = StatusExemplar.DISPONIVEL;
 
+    @NotBlank(message = "O número de tombamento é obrigatório.")
     @Column(name = "n_tombamento", nullable = false, unique = true)
     private String nTombamento;
 
-    public Exemplar(Livro livro, String localizacaoEstante, String nTombamento) {
+    public Exemplar(
+            Livro livro,
+            String localizacaoEstante,
+            String nTombamento
+    ) {
         this.livro = livro;
         this.localizacaoEstante = localizacaoEstante;
         this.nTombamento = nTombamento;
@@ -49,6 +58,6 @@ public class Exemplar {
     }
 
     public boolean estaDisponivel() {
-        return (status == StatusExemplar.DISPONIVEL);
+        return status == StatusExemplar.DISPONIVEL;
     }
 }

@@ -1,4 +1,3 @@
-
 package br.gov.biblioteca_ag_backend.service;
 
 import br.gov.biblioteca_ag_backend.dto.livro.AtualizarLivroDTO;
@@ -8,6 +7,7 @@ import br.gov.biblioteca_ag_backend.dto.livro.LivroResumoDTO;
 
 import br.gov.biblioteca_ag_backend.exceptions.EmptyRequestException;
 import br.gov.biblioteca_ag_backend.exceptions.RequestValidationException;
+import br.gov.biblioteca_ag_backend.exceptions.ResourceAlreadyExistsException;
 import br.gov.biblioteca_ag_backend.exceptions.ResourceNotFoundException;
 
 import br.gov.biblioteca_ag_backend.model.Autor;
@@ -17,12 +17,14 @@ import br.gov.biblioteca_ag_backend.model.Livro;
 import br.gov.biblioteca_ag_backend.repository.AutorRepository;
 import br.gov.biblioteca_ag_backend.repository.CategoriaRepository;
 import br.gov.biblioteca_ag_backend.repository.LivroRepository;
-import br.gov.biblioteca_ag_backend.repository.ExemplarRepository;
-import br.gov.biblioteca_ag_backend.repository.ReservaRepository;
-import br.gov.biblioteca_ag_backend.repository.EmprestimoRepository;
+
+import br.gov.biblioteca_ag_backend.validation.PaginacaoValidator;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,45 +32,50 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class LivroService {
 
-    private static final Logger log = LoggerFactory.getLogger(LivroService.class);
+    private static final Logger log =
+            LoggerFactory.getLogger(LivroService.class);
+
+    private static final Set<String> CAMPOS_ORDENACAO =
+            Set.of(
+                    "id",
+                    "titulo",
+                    "isbn",
+                    "editora",
+                    "anoPublicacao"
+            );
 
     private final LivroRepository livroRepository;
     private final AutorRepository autorRepository;
     private final CategoriaRepository categoriaRepository;
-    private final ExemplarRepository exemplarRepository;
-    private final ReservaRepository reservaRepository;
-    private final EmprestimoRepository emprestimoRepository;
     private final CapaStorageService capaStorageService;
 
     public LivroService(
             LivroRepository livroRepository,
             AutorRepository autorRepository,
             CategoriaRepository categoriaRepository,
-            ExemplarRepository exemplarRepository,
-            ReservaRepository reservaRepository,
-            EmprestimoRepository emprestimoRepository,
             CapaStorageService capaStorageService
     ) {
         this.livroRepository = livroRepository;
         this.autorRepository = autorRepository;
         this.categoriaRepository = categoriaRepository;
-        this.exemplarRepository = exemplarRepository;
-        this.reservaRepository = reservaRepository;
-        this.emprestimoRepository = emprestimoRepository;
         this.capaStorageService = capaStorageService;
     }
 
     @Transactional
-    public LivroRespostaDTO cadastrar(CriarLivroDTO dto, MultipartFile arquivoCapa) {
+    public LivroRespostaDTO cadastrar(
+            CriarLivroDTO dto,
+            MultipartFile arquivoCapa
+    ) {
+
+        validarIsbn(dto.isbn(), null);
 
         Livro livro = new Livro();
 
@@ -79,34 +86,17 @@ public class LivroService {
         livro.setAnoPublicacao(dto.anoPublicacao());
 
         if (dto.id_categoria() != null) {
-            Categoria categoria = categoriaRepository.findById(dto.id_categoria()).orElseThrow(() -> new EntityNotFoundException("Categoria não encontrada: " + dto.id_categoria()));
-
-            livro.setCategoria(categoria);
+            livro.setCategoria(
+                    obterCategoria(dto.id_categoria())
+            );
         }
 
-        Set<Long> idsAutores = dto.id_autores();
-
-        if (idsAutores != null && !idsAutores.isEmpty()) {
-
-            Set<Autor> autores = new HashSet<>(autorRepository.findAllById(idsAutores));
-
-            if (autores.size() != idsAutores.size()) {
-                throw new EntityNotFoundException("Um ou mais autores não foram encontrados.");
-            }
-
-            for (Autor autor : autores) {
-                livro.getAutores().add(autor);
-                autor.getLivros().add(livro);
-            }
+        if (dto.id_autores() != null) {
+            atualizarAutores(livro, dto.id_autores());
         }
 
-        //Valida, converte e salva a capa como WebP.
-        String caminhoCapa = capaStorageService.salvar(arquivoCapa);
-
-        livro.setCapa(caminhoCapa);
-
-        try {
-            Livro salvo = livroRepository.save(livro);
+        String caminhoCapa =
+                capaStorageService.salvar(arquivoCapa);
 
         excluirSeRollback(caminhoCapa);
 
@@ -118,81 +108,127 @@ public class LivroService {
     }
 
     @Transactional(readOnly = true)
-    public List<LivroRespostaDTO> listarTodos() {
-        return livroRepository.findAll()
-                .stream()
-                .map(LivroRespostaDTO::fromEntity)
-                .toList();
+    public Page<LivroRespostaDTO> listarTodos(
+            Pageable pageable
+    ) {
+
+        Pageable paginacao = PaginacaoValidator.validar(
+                pageable,
+                CAMPOS_ORDENACAO,
+                "id"
+        );
+
+        return livroRepository.findAll(paginacao)
+                .map(LivroRespostaDTO::fromEntity);
     }
 
     @Transactional(readOnly = true)
     public LivroResumoDTO buscarPorId(Long id) {
+
         Livro livro = obterLivro(id);
+
         return LivroResumoDTO.fromEntity(livro);
     }
 
-    @Transactional
-    public LivroRespostaDTO atualizar(Long id, AtualizarLivroDTO dto, MultipartFile novaCapa) {
+    @Transactional(readOnly = true)
+    public Page<LivroRespostaDTO> buscar(
+            String titulo,
+            String autor,
+            Long categoriaId,
+            Pageable pageable
+    ) {
 
-        Livro livro = livroRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Livro não encontrado: " + id));
+        Pageable paginacao = PaginacaoValidator.validar(
+                pageable,
+                CAMPOS_ORDENACAO,
+                "id"
+        );
 
-        if (dto.titulo() != null) {
-            livro.setTitulo(dto.titulo());
-        }
-
-        if (dto.isbn() != null) {
-            livro.setIsbn(dto.isbn());
-        }
-
-        if (dto.editora() != null) {
-            livro.setEditora(dto.editora());
-        }
-
-        if (dto.sinopse() != null) {
-            livro.setSinopse(dto.sinopse());
-        }
-
-        if (dto.anoPublicacao() != null) {
-            livro.setAnoPublicacao(dto.anoPublicacao());
-        }
-
-        if (dto.id_categoria() != null) {
-            Categoria categoria = categoriaRepository.findById(dto.id_categoria()).orElseThrow(() -> new EntityNotFoundException("Categoria não encontrada: " + dto.id_categoria()));
-
-            livro.setCategoria(categoria);
-        }
-
-        if (dto.id_autores() != null) {
-            Set<Autor> novosAutores = new HashSet<>(autorRepository.findAllById(dto.id_autores()));
-
-            if (novosAutores.size() != dto.id_autores().size()) {
-                throw new EntityNotFoundException("Um ou mais autores não foram encontrados.");
-            }
-
-            // Autor é o lado proprietário do ManyToMany.
-            for (Autor autor : new HashSet<>(livro.getAutores())) {
-                autor.getLivros().remove(livro);
-            }
-
-            livro.getAutores().clear();
-
-            for (Autor autor : novosAutores) {
-                livro.getAutores().add(autor);
-                autor.getLivros().add(livro);
-            }
-        }
-
-        if (novaCapa != null && !novaCapa.isEmpty()) {
-            substituirCapa(livro, novaCapa);
-        }
-
-        return LivroRespostaDTO.fromEntity(livroRepository.save(livro));
+        return livroRepository.buscarComFiltros(
+                        normalizarFiltro(titulo),
+                        normalizarFiltro(autor),
+                        categoriaId,
+                        paginacao
+                )
+                .map(LivroRespostaDTO::fromEntity);
     }
 
     @Transactional
-    public LivroRespostaDTO atualizarCompleto(Long id, CriarLivroDTO dto, MultipartFile novaCapa) {
+    public LivroRespostaDTO atualizar(
+            Long id,
+            AtualizarLivroDTO dto,
+            MultipartFile novaCapa
+    ) {
 
-        Livro livro = livroRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Livro não encontrado: " + id));
+        Livro livro = obterLivro(id);
+
+        boolean possuiNovaCapa =
+                novaCapa != null && !novaCapa.isEmpty();
+
+        if (dto == null && !possuiNovaCapa) {
+
+            throw new EmptyRequestException(
+                    "dados",
+                    "Informe os dados ou uma nova capa para atualização."
+            );
+        }
+
+        if (dto != null) {
+
+            if (dto.titulo() != null) {
+                livro.setTitulo(dto.titulo());
+            }
+
+            if (dto.isbn() != null) {
+
+                validarIsbn(dto.isbn(), id);
+
+                livro.setIsbn(dto.isbn());
+            }
+
+            if (dto.editora() != null) {
+                livro.setEditora(dto.editora());
+            }
+
+            if (dto.sinopse() != null) {
+                livro.setSinopse(dto.sinopse());
+            }
+
+            if (dto.anoPublicacao() != null) {
+                livro.setAnoPublicacao(dto.anoPublicacao());
+            }
+
+            if (dto.id_categoria() != null) {
+                livro.setCategoria(
+                        obterCategoria(dto.id_categoria())
+                );
+            }
+
+            if (dto.id_autores() != null) {
+                atualizarAutores(
+                        livro,
+                        dto.id_autores()
+                );
+            }
+        }
+
+        if (possuiNovaCapa) {
+            substituirCapa(livro, novaCapa);
+        }
+
+        return LivroRespostaDTO.fromEntity(livro);
+    }
+
+    @Transactional
+    public LivroRespostaDTO atualizarCompleto(
+            Long id,
+            CriarLivroDTO dto,
+            MultipartFile novaCapa
+    ) {
+
+        Livro livro = obterLivro(id);
+
+        validarIsbn(dto.isbn(), id);
 
         livro.setTitulo(dto.titulo());
         livro.setIsbn(dto.isbn());
@@ -201,26 +237,35 @@ public class LivroService {
         livro.setAnoPublicacao(dto.anoPublicacao());
 
         if (dto.id_categoria() != null) {
-            Categoria categoria = categoriaRepository.findById(dto.id_categoria()).orElseThrow(() -> new EntityNotFoundException("Categoria não encontrada: " + dto.id_categoria()));
 
-            livro.setCategoria(categoria);
+            livro.setCategoria(
+                    obterCategoria(dto.id_categoria())
+            );
+
         } else {
+
             livro.setCategoria(null);
         }
 
-        Set<Long> idsAutores = dto.id_autores() == null ? Set.of() : dto.id_autores();
+        Set<Long> idsAutores = dto.id_autores() == null
+                ? Set.of()
+                : dto.id_autores();
 
-        Set<Autor> novosAutores = new HashSet<>(autorRepository.findAllById(idsAutores));
+        atualizarAutores(livro, idsAutores);
 
-        if (novosAutores.size() != idsAutores.size()) {
-            throw new EntityNotFoundException("Um ou mais autores não foram encontrados.");
+        if (novaCapa != null && !novaCapa.isEmpty()) {
+            substituirCapa(livro, novaCapa);
         }
 
-        for (Autor autor : new HashSet<>(livro.getAutores())) {
-            autor.getLivros().remove(livro);
-        }
+        return LivroRespostaDTO.fromEntity(livro);
+    }
 
-        livro.getAutores().clear();
+    @Transactional
+    public void deletar(Long id) {
+
+        Livro livro = obterLivro(id);
+
+        atualizarAutores(livro, Set.of());
 
         String capa = livro.getCapa();
 
@@ -229,8 +274,12 @@ public class LivroService {
         excluirAposCommit(capa);
     }
 
-    //==================================================
+    // ==================================================
+    // BUSCA DE ENTIDADES
+    // ==================================================
+
     private Livro obterLivro(Long id) {
+
         return livroRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "id_livro",
@@ -239,6 +288,7 @@ public class LivroService {
     }
 
     private Categoria obterCategoria(Long id) {
+
         return categoriaRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "id_categoria",
@@ -248,12 +298,22 @@ public class LivroService {
 
     private Set<Autor> buscarAutores(Set<Long> idsAutores) {
 
-        List<Autor> encontrados = autorRepository.findAllById(idsAutores);
+        if (idsAutores.stream().anyMatch(id -> id == null)) {
+
+            throw new RequestValidationException(
+                    "id_autores",
+                    "A lista de autores não pode conter IDs nulos."
+            );
+        }
+
+        List<Autor> encontrados =
+                autorRepository.findAllById(idsAutores);
 
         if (encontrados.size() != idsAutores.size()) {
+
             Set<Long> idsEncontrados = encontrados.stream()
                     .map(Autor::getId)
-                    .collect(java.util.stream.Collectors.toSet());
+                    .collect(Collectors.toSet());
 
             List<Long> idsNaoEncontrados = idsAutores.stream()
                     .filter(id -> !idsEncontrados.contains(id))
@@ -268,44 +328,104 @@ public class LivroService {
         return new HashSet<>(encontrados);
     }
 
-    @Transactional
-    public void deletar(Long id) {
-        Livro livro = livroRepository.findById(id).orElseThrow(() -> new RuntimeException("Livro não encontrado"));
+    private String normalizarFiltro(String filtro) {
+
+        return filtro == null ? "" : filtro.strip();
+    }
+
+    // ==================================================
+    // VALIDAÇÕES
+    // ==================================================
+
+    private void validarIsbn(String isbn, Long idLivro) {
+
+        if (isbn == null) {
+            return;
+        }
+
+        if (isbn.isBlank()) {
+
+            throw new RequestValidationException(
+                    "isbn",
+                    "O ISBN não pode ser vazio."
+            );
+        }
+
+        if (isbn.length() > 20) {
+
+            throw new RequestValidationException(
+                    "isbn",
+                    "O ISBN deve possuir no máximo 20 caracteres."
+            );
+        }
+
+        boolean isbnExistente;
+
+        if (idLivro == null) {
+
+            isbnExistente =
+                    livroRepository.existsByIsbn(isbn);
+
+        } else {
+
+            isbnExistente =
+                    livroRepository.existsByIsbnAndIdNot(
+                            isbn,
+                            idLivro
+                    );
+        }
+
+        if (isbnExistente) {
+
+            throw new ResourceAlreadyExistsException(
+                    "isbn",
+                    "Já existe um livro cadastrado com o ISBN " + isbn
+            );
+        }
+    }
+
+    // ==================================================
+    // RELACIONAMENTO ENTRE LIVROS E AUTORES
+    // ==================================================
+
+    private void atualizarAutores(
+            Livro livro,
+            Set<Long> idsAutores
+    ) {
 
         Set<Autor> novosAutores = idsAutores.isEmpty()
                 ? new HashSet<>()
                 : buscarAutores(idsAutores);
 
-        // Remove os relacionamentos anteriores.
         for (Autor autor : new HashSet<>(livro.getAutores())) {
-            autor.getLivros().remove(livro);
+            livro.removerAutor(autor);
         }
 
-        livro.getAutores().clear();
-
-        // Cria os novos relacionamentos.
         for (Autor autor : novosAutores) {
-            livro.getAutores().add(autor);
-            autor.getLivros().add(livro);
+            livro.adicionarAutor(autor);
         }
     }
 
-    private void substituirCapa(Livro livro, MultipartFile novaCapa) {
+    // ==================================================
+    // ARMAZENAMENTO DE CAPAS E TRANSAÇÕES
+    // ==================================================
+
+    private void substituirCapa(
+            Livro livro,
+            MultipartFile novaCapa
+    ) {
 
         String capaAntiga = livro.getCapa();
 
-        String capaNova = capaStorageService.salvar(novaCapa);
+        String capaNova =
+                capaStorageService.salvar(novaCapa);
 
-        // Se houver rollback, remove a capa nova.
         excluirSeRollback(capaNova);
 
         livro.setCapa(capaNova);
 
-        // Se houver commit, remove a capa antiga.
         excluirAposCommit(capaAntiga);
     }
-
-    // ARMAZENAMENTO DE CAPAS E TRANSAÇÕES
 
     private void excluirAposCommit(String caminho) {
 
@@ -313,31 +433,58 @@ public class LivroService {
             return;
         }
 
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    capaStorageService.excluir(caminho);
-                } catch (RuntimeException e) {
-                    // Registrar em log para permitir limpeza posterior.
-                    System.err.println("Falha ao excluir capa antiga: " + e.getMessage());
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+
+                        try {
+
+                            capaStorageService.excluir(caminho);
+
+                        } catch (RuntimeException e) {
+
+                            log.error(
+                                    "Falha ao excluir capa antiga: {}",
+                                    caminho,
+                                    e
+                            );
+                        }
+                    }
                 }
-            }
-        });
+        );
     }
 
     private void excluirSeRollback(String caminho) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    try {
-                        capaStorageService.excluir(caminho);
-                    } catch (RuntimeException e) {
-                        System.err.println("Falha ao limpar capa nova: " + e.getMessage());
+
+        if (caminho == null || caminho.isBlank()) {
+            return;
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCompletion(int status) {
+
+                        if (status == STATUS_ROLLED_BACK) {
+
+                            try {
+
+                                capaStorageService.excluir(caminho);
+
+                            } catch (RuntimeException e) {
+
+                                log.error(
+                                        "Falha ao limpar capa nova: {}",
+                                        caminho,
+                                        e
+                                );
+                            }
+                        }
                     }
                 }
-            }
-        });
+        );
     }
 }

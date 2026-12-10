@@ -14,4 +14,11 @@ public class RequestValidationException extends RuntimeException {
         super("Erro de validação da requisição");
         this.errors = Map.copyOf(errors);
     }
+
+    public RequestValidationException(String nome, String erro) {
+        super("Erro de validação da requisição");
+        Map<String, String> mapa = new HashMap<>();
+        mapa.put(nome, erro);
+        this.errors = Map.copyOf(mapa);
+    }
 }

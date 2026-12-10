@@ -1,38 +1,59 @@
-
 package br.gov.biblioteca_ag_backend.service;
 
 import br.gov.biblioteca_ag_backend.dto.autor.AutorRespostaDTO;
 import br.gov.biblioteca_ag_backend.dto.autor.AutorResumoDTO;
 import br.gov.biblioteca_ag_backend.dto.autor.CriarAutorDTO;
+
 import br.gov.biblioteca_ag_backend.exceptions.EmptyRequestException;
 import br.gov.biblioteca_ag_backend.exceptions.RequestValidationException;
 import br.gov.biblioteca_ag_backend.exceptions.ResourceAlreadyExistsException;
 import br.gov.biblioteca_ag_backend.exceptions.ResourceNotFoundException;
+
 import br.gov.biblioteca_ag_backend.model.Autor;
 import br.gov.biblioteca_ag_backend.model.Livro;
+
 import br.gov.biblioteca_ag_backend.repository.AutorRepository;
 import br.gov.biblioteca_ag_backend.repository.LivroRepository;
-import jakarta.persistence.EntityNotFoundException;
+
+import br.gov.biblioteca_ag_backend.validation.PaginacaoValidator;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class AutorService {
 
+    private static final Set<String> CAMPOS_ORDENACAO =
+            Set.of(
+                    "id",
+                    "nome"
+            );
+
     private final AutorRepository autorRepository;
     private final LivroRepository livroRepository;
 
-    public AutorService(AutorRepository autorRepository, LivroRepository livroRepository) {
+    public AutorService(
+            AutorRepository autorRepository,
+            LivroRepository livroRepository
+    ) {
         this.autorRepository = autorRepository;
         this.livroRepository = livroRepository;
     }
 
     @Transactional
     public AutorRespostaDTO cadastrar(CriarAutorDTO dto) {
+
         Autor autor = new Autor();
+
         autor.setNome(dto.nome());
 
         Autor salvo = autorRepository.save(autor);
@@ -40,115 +61,222 @@ public class AutorService {
         return AutorRespostaDTO.fromEntity(salvo);
     }
 
-    public AutorRespostaDTO atualizarCompleto(Long id, CriarAutorDTO dto) {
-        Autor autor = autorRepository.findById(id).orElseThrow(
-                () -> new ResourceNotFoundException("nao encontrado",String.format("autor de id %d inexistente", id)));
+    @Transactional
+    public AutorRespostaDTO atualizarCompleto(
+            Long id,
+            CriarAutorDTO dto
+    ) {
+
+        Autor autor = obterAutor(id);
 
         autor.setNome(dto.nome());
 
-        Autor salvo = autorRepository.save(autor);
-        return AutorRespostaDTO.fromEntity(salvo);
+        return AutorRespostaDTO.fromEntity(autor);
     }
 
     @Transactional(readOnly = true)
     public AutorResumoDTO buscarPorId(Long id) {
-        Autor buscado = autorRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Autor não encontrado"));
 
-        return AutorResumoDTO.fromEntity(buscado);
+        Autor autor = obterAutor(id);
+
+        return AutorResumoDTO.fromEntity(autor);
     }
 
     @Transactional(readOnly = true)
-    public List<AutorRespostaDTO> listarTodos() {
-        return autorRepository.findAll().stream().map(AutorRespostaDTO::fromEntity).toList();
+    public Page<AutorRespostaDTO> listarTodos(
+            Pageable pageable
+    ) {
+
+        Pageable paginacao = PaginacaoValidator.validar(
+                pageable,
+                CAMPOS_ORDENACAO,
+                "id"
+        );
+
+        return autorRepository.findAll(paginacao)
+                .map(AutorRespostaDTO::fromEntity);
     }
 
     @Transactional
     public void excluir(Long id) {
-        Autor buscado = autorRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("id autor", String.format("autor de id %d nao encontrado", id)));
 
-        Set<Livro> livros = buscado.getLivros();
+        Autor autor = obterAutor(id);
 
-        if (!livros.isEmpty()) {
-            Map<String, String> errors = new HashMap<>();
+        validarExclusao(autor);
 
-            List<Long> idLivros = new ArrayList<>();
-            livros.forEach(livro -> idLivros.add(livro.getId()));
-
-            errors.put("dependencia de autor", String.format("autor possui %d livros cadastrados", livros.size()));
-            errors.put("id livros", idLivros.toString());
-
-            throw new RequestValidationException(errors);
-        }
-
-
-        autorRepository.deleteById(id);
+        autorRepository.delete(autor);
     }
 
     @Transactional
-    public AutorResumoDTO adicionarLivros(Long autorId, List<Long> livrosIds) {
+    public AutorResumoDTO adicionarLivros(
+            Long autorId,
+            List<Long> livrosIds
+    ) {
 
-        if (livrosIds == null || livrosIds.isEmpty()) {
-            throw new EmptyRequestException("livrosIds", "Lista de IDs de livros não pode ser vazia");
-        }
+        validarListaLivros(livrosIds);
 
-        Autor autor = autorRepository.findById(autorId).orElseThrow(() -> new ResourceNotFoundException("autorId", "Autor não encontrado"));
+        Autor autor = obterAutor(autorId);
 
-        List<Livro> livrosEncontrados = livroRepository.findAllById(livrosIds);
+        List<Livro> livros = obterLivros(livrosIds);
 
-        Set<Long> idsEncontrados = livrosEncontrados.stream().map(Livro::getId).collect(Collectors.toSet());
+        Set<Long> idsAssociados = obterIdsAssociados(autor);
 
-        List<Long> idsNaoEncontrados = livrosIds.stream().filter(id -> !idsEncontrados.contains(id)).distinct().toList();
-
-        if (!idsNaoEncontrados.isEmpty()) {
-            throw new ResourceNotFoundException("livrosIds", "Livros não encontrados: " + idsNaoEncontrados);
-        }
-
-        Set<Long> idsAssociados = autor.getLivros().stream().map(Livro::getId).collect(Collectors.toSet());
-
-        List<Long> livrosJaAssociados = livrosIds.stream().filter(idsAssociados::contains).distinct().toList();
+        List<Long> livrosJaAssociados = livrosIds.stream()
+                .filter(idsAssociados::contains)
+                .distinct()
+                .toList();
 
         if (!livrosJaAssociados.isEmpty()) {
-            throw new ResourceAlreadyExistsException("livrosIds", "Livros já associados a este autor: " + livrosJaAssociados);
+
+            throw new ResourceAlreadyExistsException(
+                    "livrosIds",
+                    "Livros já associados a este autor: "
+                            + livrosJaAssociados
+            );
         }
 
-        autor.getLivros().addAll(livrosEncontrados);
+        for (Livro livro : livros) {
+            livro.adicionarAutor(autor);
+        }
 
-        Autor salvo = autorRepository.save(autor);
-
-        return AutorResumoDTO.fromEntity(salvo);
+        return AutorResumoDTO.fromEntity(autor);
     }
 
     @Transactional
-    public AutorResumoDTO removerLivros(Long autorId, List<Long> livrosIds) {
+    public AutorResumoDTO removerLivros(
+            Long autorId,
+            List<Long> livrosIds
+    ) {
 
-        if (livrosIds == null || livrosIds.isEmpty()) {
-            throw new EmptyRequestException("livrosIds", "Lista de IDs de livros não pode ser vazia");
-        }
+        validarListaLivros(livrosIds);
 
-        Autor autor = autorRepository.findById(autorId).orElseThrow(() -> new ResourceNotFoundException("autorId", "autor não encontrado"));
+        Autor autor = obterAutor(autorId);
 
-        List<Livro> livrosEncontrados = livroRepository.findAllById(livrosIds);
+        List<Livro> livros = obterLivros(livrosIds);
 
-        Set<Long> idsEncontrados = livrosEncontrados.stream().map(Livro::getId).collect(Collectors.toSet());
+        Set<Long> idsAssociados = obterIdsAssociados(autor);
 
-        List<Long> idsNaoEncontrados = livrosIds.stream().filter(id -> !idsEncontrados.contains(id)).distinct().toList();
-
-        if (!idsNaoEncontrados.isEmpty()) {
-            throw new ResourceNotFoundException("livrosIds", "Livros não encontrados: " + idsNaoEncontrados);
-        }
-
-        Set<Long> idsAssociados = autor.getLivros().stream().map(Livro::getId).collect(Collectors.toSet());
-
-        List<Long> livrosNaoAssociados = livrosIds.stream().filter(id -> !idsAssociados.contains(id)).distinct().toList();
+        List<Long> livrosNaoAssociados = livrosIds.stream()
+                .filter(id -> !idsAssociados.contains(id))
+                .distinct()
+                .toList();
 
         if (!livrosNaoAssociados.isEmpty()) {
-            throw new ResourceNotFoundException("livrosIds", "Livros não associados a este autor: " + livrosNaoAssociados);
+
+            throw new ResourceNotFoundException(
+                    "livrosIds",
+                    "Livros não associados a este autor: "
+                            + livrosNaoAssociados
+            );
         }
 
-        livrosEncontrados.forEach(autor.getLivros()::remove);
+        for (Livro livro : livros) {
+            livro.removerAutor(autor);
+        }
 
-        Autor salvo = autorRepository.save(autor);
+        return AutorResumoDTO.fromEntity(autor);
+    }
 
-        return AutorResumoDTO.fromEntity(salvo);
+    // ==================================================
+    // BUSCA DE ENTIDADES
+    // ==================================================
+
+    private Autor obterAutor(Long id) {
+
+        return autorRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "id autor",
+                        String.format(
+                                "Autor de id %d inexistente.",
+                                id
+                        )
+                ));
+    }
+
+    private List<Livro> obterLivros(List<Long> livrosIds) {
+
+        List<Livro> livros =
+                livroRepository.findAllById(livrosIds);
+
+        Set<Long> idsEncontrados = livros.stream()
+                .map(Livro::getId)
+                .collect(Collectors.toSet());
+
+        List<Long> idsNaoEncontrados = livrosIds.stream()
+                .filter(id -> !idsEncontrados.contains(id))
+                .distinct()
+                .toList();
+
+        if (!idsNaoEncontrados.isEmpty()) {
+
+            throw new ResourceNotFoundException(
+                    "livrosIds",
+                    "Livros não encontrados: "
+                            + idsNaoEncontrados
+            );
+        }
+
+        return livros;
+    }
+
+    private Set<Long> obterIdsAssociados(Autor autor) {
+
+        return autor.getLivros()
+                .stream()
+                .map(Livro::getId)
+                .collect(Collectors.toSet());
+    }
+
+    // ==================================================
+    // VALIDAÇÕES
+    // ==================================================
+
+    private void validarListaLivros(List<Long> livrosIds) {
+
+        if (livrosIds == null || livrosIds.isEmpty()) {
+
+            throw new EmptyRequestException(
+                    "livrosIds",
+                    "Lista de IDs de livros não pode ser vazia."
+            );
+        }
+
+        if (livrosIds.stream().anyMatch(id -> id == null)) {
+
+            throw new RequestValidationException(
+                    "livrosIds",
+                    "A lista não pode conter IDs nulos."
+            );
+        }
+    }
+
+    private void validarExclusao(Autor autor) {
+
+        Set<Livro> livros = autor.getLivros();
+
+        if (livros.isEmpty()) {
+            return;
+        }
+
+        Map<String, String> errors = new HashMap<>();
+
+        List<Long> idsLivros = livros.stream()
+                .map(Livro::getId)
+                .toList();
+
+        errors.put(
+                "dependencia de autor",
+                String.format(
+                        "Autor possui %d livros cadastrados.",
+                        livros.size()
+                )
+        );
+
+        errors.put(
+                "id livros",
+                idsLivros.toString()
+        );
+
+        throw new RequestValidationException(errors);
     }
 }
