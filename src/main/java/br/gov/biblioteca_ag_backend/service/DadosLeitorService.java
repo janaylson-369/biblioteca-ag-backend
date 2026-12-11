@@ -40,12 +40,12 @@ public class DadosLeitorService {
         return DadosLeitorCompletoDTO.fromEntity(u,salvo);
     }
 
-    public DadosLeitorCompletoDTO buscarPorUsuarioId(Long id_usuario) {
-        Usuario u = usuarioRepository.findById(id_usuario).orElseThrow(
-                ()-> new ResourceNotFoundException("id usuario", String.format("usuario de id %d inexistente", id_usuario))
+    public DadosLeitorCompletoDTO buscarPorUsuarioId(Long idUsuario) {
+        Usuario u = usuarioRepository.findById(idUsuario).orElseThrow(
+                ()-> new ResourceNotFoundException("id usuario", String.format("usuario de id %d inexistente", idUsuario))
         );
 
-        DadosLeitor dl = dadosLeitorRepository.findByUsuario_Id(id_usuario);
+        DadosLeitor dl = dadosLeitorRepository.findByUsuarioIdUsuario(idUsuario);
 
         return DadosLeitorCompletoDTO.fromEntity(u ,dl);
     }

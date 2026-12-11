@@ -7,6 +7,7 @@ import br.gov.biblioteca_ag_backend.service.AutorService;
 import br.gov.biblioteca_ag_backend.validation.RequestValidator;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -24,16 +25,20 @@ public class AutorController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<AutorResumoDTO> procurarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(autorService.buscarPorId(id));
     }
 
     @GetMapping()
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<List<AutorRespostaDTO>> listarTodos() {
         return ResponseEntity.ok(autorService.listarTodos());
     }
 
+
     @PostMapping()
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<AutorRespostaDTO> cadastrar(@RequestBody CriarAutorDTO dto) {
         requestValidator.validar(dto);
 
@@ -41,6 +46,7 @@ public class AutorController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<AutorRespostaDTO> atualizarCompleto(@PathVariable Long id, @RequestBody CriarAutorDTO dto) {
         requestValidator.validar(dto);
 
@@ -48,12 +54,15 @@ public class AutorController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<Void> deletar(@PathVariable Long id) {
         autorService.excluir(id);
         return ResponseEntity.noContent().build();
     }
 
+
     @PostMapping("/{id}/livros")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<AutorResumoDTO> adicionarLivros(
             @PathVariable Long id,
             @RequestBody List<Long> id_livros) {
@@ -61,7 +70,9 @@ public class AutorController {
         return ResponseEntity.ok(autorService.adicionarLivros(id, id_livros));
     }
 
+
     @DeleteMapping("/{id}/livros")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO')")
     public ResponseEntity<AutorResumoDTO> removerLivros(
             @PathVariable Long id,
             @RequestBody() List<Long> id_livros) {

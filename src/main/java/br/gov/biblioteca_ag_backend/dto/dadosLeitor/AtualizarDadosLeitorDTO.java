@@ -19,6 +19,12 @@ public record AtualizarDadosLeitorDTO(
         String complemento,
 
         @Size(max = 255, message = "campo deve ter menos de 255 caracteres")
-        String bairro
+        String bairro,
+
+        @Size(max = 100, message = "campo deve ter menos de 100 caracteres")
+        String nomeResponsavel,
+
+        @Size(max = 100, message = "campo deve ter menos de 100 caracteres")
+        String contatoResponsavel
 ) {
 }

@@ -9,10 +9,8 @@ import java.time.LocalDateTime;
 
 public record ReservaRespostaDTO(
         Long id,
-
         Long id_usuario,
         String nome_usuario,
-
         Long id_livro,
         String titulo,
 
@@ -25,10 +23,11 @@ public record ReservaRespostaDTO(
 
         return new ReservaRespostaDTO(
                 reserva.getId(),
-                reserva.getUsuario().getIdUsuario(),
-                reserva.getUsuario().getNome(),
+                reserva.getUsuario() != null ? reserva.getUsuario().getIdUsuario() : null,
+                reserva.getUsuario() != null ? reserva.getUsuario().getNome() : "Titular Anonimizado",
                 reserva.getLivro().getId(),
                 reserva.getLivro().getTitulo(),
-                reserva.getDataReserva());
+                reserva.getDataReserva()
+        );
     }
 }

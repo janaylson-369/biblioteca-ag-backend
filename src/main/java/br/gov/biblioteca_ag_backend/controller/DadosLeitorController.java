@@ -7,6 +7,7 @@ import br.gov.biblioteca_ag_backend.service.DadosLeitorService;
 import br.gov.biblioteca_ag_backend.validation.RequestValidator;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,11 +22,13 @@ public class DadosLeitorController {
     }
 
     @GetMapping("/{id_usuario}")
+    @PreAuthorize("hasAnyRole('ADMIN','FUNCIONARIO','LEITOR')")
     public ResponseEntity<DadosLeitorCompletoDTO> buscarPorId(@PathVariable Long id_usuario) {
         return ResponseEntity.ok(dadosLeitorService.buscarPorUsuarioId(id_usuario));
     }
 
     @PostMapping("/{id_usuario}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<DadosLeitorCompletoDTO> cadastrar(@PathVariable Long id_usuario, @RequestBody CriarDadosLeitorDTO dto) {
         requestValidator.validar(dto);
 
@@ -33,6 +36,7 @@ public class DadosLeitorController {
     }
 
     @PatchMapping("/{id_usuario}")
+    @PreAuthorize("hasAnyRole('ADMIN','BIBLIOTECARIO','LEITOR')")
     public ResponseEntity<DadosLeitorCompletoDTO> atualizar(@PathVariable Long id_usuario, @RequestBody AtualizarDadosLeitorDTO dto) {
         requestValidator.validar(dto);
 

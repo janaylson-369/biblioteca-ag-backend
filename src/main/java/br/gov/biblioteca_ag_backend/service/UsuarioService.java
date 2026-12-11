@@ -28,7 +28,9 @@ public class UsuarioService implements UserDetailsService {
     }
 
     public List<UsuarioRespostaDTO> listarTodos() {
-        return usuarioRepository.findAll().stream().map(UsuarioRespostaDTO::fromEntity).toList();
+        return usuarioRepository.findByAtivoTrue().stream()
+                .map(UsuarioRespostaDTO::fromEntity)
+                .toList();
     }
 
     public UsuarioResumoDTO buscarPorId(Long id) {

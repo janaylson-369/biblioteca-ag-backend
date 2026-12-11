@@ -8,9 +8,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface EmprestimoRepository extends JpaRepository<Emprestimo, Long> {
-    List<Emprestimo> findByExemplar_Id(Long idExemplar);
+    List<Emprestimo> findByExemplarId(Long idExemplar);
 
-    List<Emprestimo> findByUsuario_Id(Long idUsuario);
+    List<Emprestimo> findByUsuarioIdUsuario(Long idUsuario);
 
     List<Emprestimo> findByStatus(StatusEmprestimo statusEmprestimo);
 

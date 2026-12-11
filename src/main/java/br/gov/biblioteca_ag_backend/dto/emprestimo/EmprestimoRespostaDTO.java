@@ -7,10 +7,8 @@ import java.time.LocalDateTime;
 
 public record EmprestimoRespostaDTO(
         Long id,
-
         Long id_usuario,
         String nome_usuario,
-
         Long id_exemplar,
         String titulo,
 
@@ -20,8 +18,8 @@ public record EmprestimoRespostaDTO(
     public static EmprestimoRespostaDTO fromEntity(Emprestimo em) {
         return new EmprestimoRespostaDTO(
                 em.getId(),
-                em.getUsuario().getIdUsuario(),
-                em.getUsuario().getNome(),
+                em.getUsuario() != null ? em.getUsuario().getIdUsuario() : null,
+                em.getUsuario() != null ? em.getUsuario().getNome() : "Titular Anonimizado",
                 em.getExemplar().getId(),
                 em.getExemplar().getLivro().getTitulo(),
                 em.getDataPrevisaoDevolucao(),

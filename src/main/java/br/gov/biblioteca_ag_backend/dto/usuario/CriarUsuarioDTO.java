@@ -1,8 +1,6 @@
 package br.gov.biblioteca_ag_backend.dto.usuario;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.*;
 
 public record CriarUsuarioDTO(
         @NotBlank(message = "campo nao deve ficar em branco")
