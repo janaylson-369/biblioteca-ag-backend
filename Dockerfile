@@ -1,7 +1,7 @@
 FROM eclipse-temurin:25-jdk AS jre-builder
 
 RUN $JAVA_HOME/bin/jlink \
-    --add-modules java.base,java.logging,java.xml,java.sql,java.transaction.xa,java.naming,java.desktop,java.management,java.security.jgss,java.security.sasl,java.instrument,java.net.http,jdk.unsupported,jdk.crypto.ec,jdk.charsets,jdk.zipfs \
+    --add-modules java.base,java.compiler,java.logging,java.xml,java.sql,java.transaction.xa,java.naming,java.desktop,java.management,java.security.jgss,java.security.sasl,java.instrument,java.net.http,jdk.unsupported,jdk.crypto.ec,jdk.charsets,jdk.zipfs \
     --strip-debug \
     --no-man-pages \
     --no-header-files \
