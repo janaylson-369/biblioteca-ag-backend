@@ -1,0 +1,12 @@
+.git
+.gitignore
+.mvn
+.vscode
+.idea
+.env
+.env.*
+src
+target/*
+!target/*.jar
+README.md
+compose.yaml
