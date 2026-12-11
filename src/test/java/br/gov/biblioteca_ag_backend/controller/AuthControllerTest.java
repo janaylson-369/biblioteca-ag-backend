@@ -19,6 +19,9 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 import br.gov.biblioteca_ag_backend.dto.autenticacao.AutenticacaoDTO;
 import br.gov.biblioteca_ag_backend.service.TokenService;
+import br.gov.biblioteca_ag_backend.service.AutenticacaoService;
+import br.gov.biblioteca_ag_backend.service.LoginRateLimitService;
+import org.springframework.mock.web.MockHttpServletRequest;
 import br.gov.biblioteca_ag_backend.validation.RequestValidator;
 import org.springframework.security.authentication.*;
 import org.springframework.security.core.Authentication;
@@ -30,6 +33,7 @@ class AuthControllerTest {
     RequestValidator validator;
     AuthController controller;
     Usuario leitor;
+    MockHttpServletRequest request;
     
     @BeforeEach
     void preparar() {
@@ -37,7 +41,11 @@ class AuthControllerTest {
         tokens = mock(TokenService.class);
         usuarios = mock(UsuarioRepository.class);
         validator = mock(RequestValidator.class);
-        controller = new AuthController(manager, tokens, usuarios, validator);
+        controller = new AuthController(
+                new AutenticacaoService(manager, tokens, usuarios),
+                new LoginRateLimitService(20, 5, 120, 1000), validator);
+        request = new MockHttpServletRequest();
+        request.setRemoteAddr("192.0.2.1");
         leitor = Fixtures.usuario(1, TipoUsuario.LEITOR);
     }
     
@@ -51,7 +59,7 @@ class AuthControllerTest {
     @Test
     void loginValidoAtualizaUltimoAcesso() {
         credenciaisValidas();
-        var resposta = controller.login(new AutenticacaoDTO(leitor.getEmail(), "senha123"));
+        var resposta = controller.login(new AutenticacaoDTO(leitor.getEmail(), "senha123"), request);
         assertEquals(200, resposta.getStatusCode().value());
         assertNotNull(resposta.getBody());
         assertNotNull(leitor.getUltimoAcessoEm());
@@ -61,14 +69,14 @@ class AuthControllerTest {
     @Test
     void senhaInvalidaNaoGeraToken() {
         when(manager.authenticate(any(Authentication.class))).thenThrow(new BadCredentialsException("interno"));
-        var erro = assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "errada")));
+        var erro = assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "errada"), request));
         assertEquals("E-mail ou senha inv\u00e1lidos.", erro.getMessage());
         verifyNoInteractions(tokens);
     }
     
     @Test
     void senhaMultibyteAcimaDoLimiteNaoChegaAoManager() {
-        assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "\u00e1".repeat(37))));
+        assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "\u00e1".repeat(37)), request));
         verifyNoInteractions(manager, tokens);
     }
     
@@ -76,7 +84,7 @@ class AuthControllerTest {
     void contaDesativadaNaoGeraToken() {
         credenciaisValidas();
         leitor.setAtivo(false);
-        assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "senha123")));
+        assertThrows(BadCredentialsException.class, ()->controller.login(new AutenticacaoDTO(leitor.getEmail(), "senha123"), request));
         verifyNoInteractions(tokens);
     }
 }

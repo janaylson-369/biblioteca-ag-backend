@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -61,6 +62,19 @@ public class GlobalExceptionHandler {
     // ==================================================
     // AUTENTICAÇÃO E AUTORIZAÇÃO
     // ==================================================
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleRateLimit(RateLimitExceededException ex) {
+
+        Map<String, Object> resposta = new HashMap<>();
+        resposta.put("errors", Map.of("autenticacao", ex.getMessage()));
+        resposta.put("segundosRestantes", ex.getSegundosRestantes());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.getSegundosRestantes()))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(resposta);
+    }
 
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<Map<String, Object>> handleBadCredentials(BadCredentialsException ex) {

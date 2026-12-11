@@ -190,6 +190,8 @@ public class SecurityConfigurations {
                 )
         );
 
+        configuration.setExposedHeaders(List.of("Retry-After"));
+
         configuration.setAllowCredentials(false);
 
         configuration.setMaxAge(3600L);
