@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_auditoria_acesso")
+@Table(name = "auditoria_acesso")
 public class AuditoriaAcesso {
 
     @Id

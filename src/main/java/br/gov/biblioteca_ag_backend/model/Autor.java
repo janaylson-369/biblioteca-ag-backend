@@ -13,16 +13,17 @@ import java.util.Set;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_autores")
+@Table(name = "autor")
 public class Autor {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_autor")
     private Long id;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
-            name = "tb_livro_autor",
+            name = "livro_autor",
             joinColumns = @JoinColumn(name = "id_autor"),
             inverseJoinColumns = @JoinColumn(name = "id_livro"),
             uniqueConstraints = @UniqueConstraint(

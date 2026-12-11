@@ -18,7 +18,7 @@ import java.time.ZoneId;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_dados_leitor")
+@Table(name = "dados_leitor")
 public class DadosLeitor {
 
     private static final ZoneId FUSO_HORARIO =
@@ -26,6 +26,7 @@ public class DadosLeitor {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_dado_leitor")
     private Long id;
 
     @OneToOne(fetch = FetchType.EAGER)

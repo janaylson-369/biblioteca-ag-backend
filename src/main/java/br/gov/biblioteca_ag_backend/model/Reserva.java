@@ -16,7 +16,7 @@ import java.time.ZoneId;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_reservas")
+@Table(name = "reserva")
 public class Reserva {
 
     private static final ZoneId FUSO_HORARIO =
@@ -24,6 +24,7 @@ public class Reserva {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_reserva")
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)

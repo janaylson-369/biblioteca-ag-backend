@@ -19,11 +19,12 @@ import java.util.Set;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_livros")
+@Table(name = "livro")
 public class Livro {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_livro")
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)

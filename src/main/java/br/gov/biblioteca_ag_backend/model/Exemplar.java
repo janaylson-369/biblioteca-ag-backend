@@ -17,11 +17,12 @@ import java.util.List;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_exemplares")
+@Table(name = "exemplar")
 public class Exemplar {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_exemplar")
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)

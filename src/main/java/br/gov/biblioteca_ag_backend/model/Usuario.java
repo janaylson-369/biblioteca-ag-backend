@@ -21,7 +21,7 @@ import java.util.UUID;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_usuarios")
+@Table(name = "usuario")
 public class Usuario {
 
     private static final ZoneId FUSO_HORARIO =
@@ -29,6 +29,7 @@ public class Usuario {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_usuario")
     private Long idUsuario;
 
     @OneToOne(mappedBy = "usuario", fetch = FetchType.EAGER)

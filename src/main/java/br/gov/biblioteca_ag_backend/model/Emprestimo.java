@@ -20,7 +20,7 @@ import java.time.ZoneId;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_emprestimos")
+@Table(name = "emprestimo")
 public class Emprestimo {
 
     private static final ZoneId FUSO_HORARIO =
@@ -28,6 +28,7 @@ public class Emprestimo {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_emprestimo")
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)
