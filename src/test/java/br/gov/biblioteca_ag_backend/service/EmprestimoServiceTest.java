@@ -1,676 +1,241 @@
-
 package br.gov.biblioteca_ag_backend.service;
 
-import br.gov.biblioteca_ag_backend.dto.emprestimo.*;
-import br.gov.biblioteca_ag_backend.enums.*;
 import br.gov.biblioteca_ag_backend.model.*;
+import br.gov.biblioteca_ag_backend.enums.*;
+import br.gov.biblioteca_ag_backend.exceptions.*;
 import br.gov.biblioteca_ag_backend.repository.*;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-
+import br.gov.biblioteca_ag_backend.security.UsuarioUserDetails;
+import br.gov.biblioteca_ag_backend.support.Fixtures;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.*;
+import java.time.*;
+import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.*;
+import br.gov.biblioteca_ag_backend.dto.emprestimo.*;
 
-@ExtendWith(MockitoExtension.class)
 class EmprestimoServiceTest {
-
-    @Mock
-    private EmprestimoRepository emprestimoRepository;
-
-    @Mock
-    private UsuarioRepository usuarioRepository;
-
-    @Mock
-    private ExemplarRepository exemplarRepository;
-
-    @Mock
-    private ReservaRepository reservaRepository;
-
-    @InjectMocks
-    private EmprestimoService emprestimoService;
-
-    private Usuario usuario;
-    private Livro livro;
-    private Exemplar exemplar;
-    private DadosLeitor dadosLeitor;
-
+    EmprestimoRepository emprestimos;
+    UsuarioRepository usuarios;
+    ExemplarRepository exemplares;
+    ReservaRepository reservas;
+    EmprestimoService service;
+    Usuario leitor;
+    Usuario admin;
+    Livro livro;
+    Exemplar exemplar;
+    
     @BeforeEach
-    void configurar() {
-        usuario = new Usuario();
-        usuario.setId(1L);
-        usuario.setNome("Usuário Teste");
-
-        dadosLeitor = new DadosLeitor();
-        dadosLeitor.setBloqueio(false);
-        usuario.setDadosLeitor(dadosLeitor);
-
-        livro = new Livro();
-        livro.setId(1L);
-        livro.setTitulo("Livro Teste");
-
-        exemplar = new Exemplar();
-        exemplar.setId(1L);
-        exemplar.setLivro(livro);
-        exemplar.setStatus(StatusExemplar.DISPONIVEL);
+    void preparar() {
+        emprestimos = mock(EmprestimoRepository.class);
+        usuarios = mock(UsuarioRepository.class);
+        exemplares = mock(ExemplarRepository.class);
+        reservas = mock(ReservaRepository.class);
+        service = new EmprestimoService(emprestimos, usuarios, exemplares, reservas, 48, 7, 2, 60);
+        leitor = Fixtures.usuario(1, TipoUsuario.LEITOR);
+        admin = Fixtures.usuario(2, TipoUsuario.ADMIN);
+        livro = Fixtures.livro(10);
+        exemplar = Fixtures.exemplar(20, livro);
+        Fixtures.autenticar(usuarios, admin);
+        when(usuarios.findById(1L)).thenReturn(Optional.of(leitor));
+        when(exemplares.findById(20L)).thenReturn(Optional.of(exemplar));
+        when(exemplares.countByLivro_IdAndStatus(10L, StatusExemplar.DISPONIVEL)).thenReturn(1L);
+        when(emprestimos.save(any(Emprestimo.class))).thenAnswer((i)->{
+            Emprestimo e = i.getArgument(0);
+            e.setId(99L);
+            return e;
+        });
     }
-
-    // -------------------------------------------------------
-    // HELPERS
-    // -------------------------------------------------------
-
-    private Emprestimo criarEmprestimo() {
-        Emprestimo emprestimo = new Emprestimo(
-                usuario,
-                exemplar,
-                LocalDateTime.now().plusDays(10)
-        );
-
-        emprestimo.setId(1L);
-        emprestimo.setStatus(StatusEmprestimo.EM_ANDAMENTO);
-
-        return emprestimo;
+    
+    @AfterEach
+    void limpar() {
+        SecurityContextHolder.clearContext();
     }
-
-    private Reserva criarReserva() {
-        Reserva reserva = new Reserva();
-        reserva.setId(1L);
-        reserva.setUsuario(usuario);
-        reserva.setLivro(livro);
-        reserva.setStatus(StatusReserva.ATIVA);
-
-        return reserva;
+    
+    CriarEmprestimoDTO dto(long dias) {
+        return new CriarEmprestimoDTO(1L, 20L, dias);
     }
-
-    private void configurarCadastroSemReserva() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        when(emprestimoRepository
-                .existsByUsuario_IdAndExemplar_Livro_IdAndStatus(
-                        1L, 1L, StatusEmprestimo.EM_ANDAMENTO
-                )).thenReturn(false);
-
-        when(emprestimoRepository.save(any(Emprestimo.class)))
-                .thenAnswer(invocation -> {
-                    Emprestimo e = invocation.getArgument(0);
-                    e.setId(1L);
-                    return e;
-                });
+    
+    Emprestimo aberto() {
+        Emprestimo e = Fixtures.emprestimo(99, leitor, exemplar);
+        when(emprestimos.findById(99L)).thenReturn(Optional.of(e));
+        return e;
     }
-
-    private void configurarCadastroComReserva() {
-        Reserva reserva = criarReserva();
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(reserva));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        when(emprestimoRepository
-                .existsByUsuario_IdAndExemplar_Livro_IdAndStatus(
-                        1L, 1L, StatusEmprestimo.EM_ANDAMENTO
-                )).thenReturn(false);
-
-        when(emprestimoRepository.save(any(Emprestimo.class)))
-                .thenAnswer(invocation -> {
-                    Emprestimo e = invocation.getArgument(0);
-                    e.setId(1L);
-                    return e;
-                });
-    }
-
-    // -------------------------------------------------------
-    // LISTAR TODOS
-    // -------------------------------------------------------
-
-    @Test
-    void listarTodos_DeveRetornarLista() {
-        when(emprestimoRepository.findAll())
-                .thenReturn(List.of(criarEmprestimo()));
-
-        assertEquals(1, emprestimoService.listarTodos().size());
-
-        verify(emprestimoRepository).findAll();
-    }
-
-    @Test
-    void listarTodos_DeveRetornarListaVazia() {
-        when(emprestimoRepository.findAll())
-                .thenReturn(List.of());
-
-        assertTrue(emprestimoService.listarTodos().isEmpty());
-    }
-
-    // -------------------------------------------------------
-    // BUSCAR POR ID
-    // -------------------------------------------------------
-
-    @Test
-    void buscarPorId_DeveRetornarEmprestimo() {
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(criarEmprestimo()));
-
-        assertNotNull(emprestimoService.buscarPorId(1L));
-    }
-
-    @Test
-    void buscarPorId_DeveLancarExcecaoQuandoNaoEncontrado() {
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.buscarPorId(1L));
-    }
-
-    // -------------------------------------------------------
-    // LISTAR POR USUÁRIO
-    // -------------------------------------------------------
-
-    @Test
-    void listarPorUsuario_DeveRetornarEmprestimos() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.findByUsuario_Id(1L))
-                .thenReturn(List.of(criarEmprestimo()));
-
-        assertEquals(1, emprestimoService.listarPorUsuario(1L).size());
-    }
-
-    @Test
-    void listarPorUsuario_DeveLancarExcecaoQuandoUsuarioNaoExiste() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.listarPorUsuario(1L));
-    }
-
-    // -------------------------------------------------------
-    // LISTAR EM ANDAMENTO
-    // -------------------------------------------------------
-
-    @Test
-    void listarEmAndamento_DeveRetornarEmprestimos() {
-        when(emprestimoRepository.findByStatus(
-                StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(List.of(criarEmprestimo()));
-
-        assertEquals(1, emprestimoService.listarEmAndamento().size());
-    }
-
-    // -------------------------------------------------------
-    // LISTAR ATRASADOS
-    // -------------------------------------------------------
-
-    @Test
-    void listarAtrasados_DeveConsultarEmprestimosAtrasados() {
-        when(emprestimoRepository
-                .findByStatusAndDataPrevisaoDevolucaoBefore(
-                        eq(StatusEmprestimo.EM_ANDAMENTO),
-                        any(LocalDateTime.class)
-                )).thenReturn(List.of(criarEmprestimo()));
-
-        assertEquals(1, emprestimoService.listarAtrasados().size());
-
-        verify(emprestimoRepository)
-                .findByStatusAndDataPrevisaoDevolucaoBefore(
-                        eq(StatusEmprestimo.EM_ANDAMENTO),
-                        any(LocalDateTime.class)
-                );
-    }
-
-    // -------------------------------------------------------
-    // CADASTRAR SEM RESERVA
-    // -------------------------------------------------------
-
-    @Test
-    void cadastrarSemReserva_DeveCadastrarEmprestimo() {
-        configurarCadastroSemReserva();
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertNotNull(emprestimoService.cadastrarSemReserva(dto));
-
+    
+    @ParameterizedTest
+    @ValueSource(longs = {3, 30})
+    void aceitaLimitesDoPrazo(long dias) {
+        var r = service.cadastrarSemReserva(dto(dias));
+        assertEquals(StatusEmprestimo.EM_ANDAMENTO, r.statusEmprestimo());
         assertEquals(StatusExemplar.EMPRESTADO, exemplar.getStatus());
-
-        verify(emprestimoRepository).save(any(Emprestimo.class));
+        assertEquals(r.dataEmprestimo().plusDays(dias), r.dataPrevisaoDevolucao());
     }
-
-    @Test
-    void cadastrarSemReserva_DeveRejeitarDiasInvalidos() {
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 2);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
-
-        verify(emprestimoRepository, never()).save(any());
+    
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 2, 31})
+    void rejeitaPrazoInvalido(long dias) {
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(dias)));
+        verify(emprestimos, never()).save(any());
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarUsuarioInexistente() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void leitorNaoPodeCadastrarEmprestimo() {
+        Fixtures.autenticar(usuarios, leitor);
+        assertThrows(AccessDeniedException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarUsuarioSemDadosLeitor() {
-        usuario.setDadosLeitor(null);
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void rejeitaQuartoEmprestimoAberto() {
+        when(emprestimos.countByUsuario_IdUsuarioAndStatusIn(eq(1L), anyCollection())).thenReturn(3L);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarUsuarioBloqueado() {
-        dadosLeitor.setBloqueio(true);
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void rejeitaUsuarioBloqueado() {
+        leitor.getDadosLeitor().aplicarBloqueio("Teste", Fixtures.hoje());
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarLimiteDeEmprestimos() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(3L);
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void rejeitaUsuarioInativo() {
+        leitor.setAtivo(false);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarExemplarInexistente() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void rejeitaEmprestimoAtrasado() {
+        when(emprestimos.existeEmprestimoAtrasado(eq(1L), any())).thenReturn(true);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
-    @Test
-    void cadastrarSemReserva_DeveRejeitarExemplarIndisponivel() {
-        exemplar.setStatus(StatusExemplar.EMPRESTADO);
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    
+    @ParameterizedTest
+    @EnumSource(value = StatusExemplar.class, names = {"EMPRESTADO", "MANUTENCAO", "EXTRAVIADO"})
+    void rejeitaExemplarIndisponivel(StatusExemplar s) {
+        exemplar.setStatus(s);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
+    
     @Test
-    void cadastrarSemReserva_DeveRejeitarLivroJaEmprestadoPeloUsuario() {
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        when(emprestimoRepository
-                .existsByUsuario_IdAndExemplar_Livro_IdAndStatus(
-                        1L, 1L, StatusEmprestimo.EM_ANDAMENTO
-                )).thenReturn(true);
-
-        CriarEmprestimoDTO dto =
-                new CriarEmprestimoDTO(1L, 1L, 7);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarSemReserva(dto));
+    void rejeitaEmprestimoDuplicado() {
+        when(emprestimos.existsByUsuario_IdUsuarioAndExemplar_Livro_IdAndStatusIn(eq(1L), eq(10L), anyCollection())).thenReturn(true);
+        assertThrows(ResourceAlreadyExistsException.class, ()->service.cadastrarSemReserva(dto(5)));
     }
-
-    // -------------------------------------------------------
-    // CADASTRAR COM RESERVA
-    // -------------------------------------------------------
-
+    
     @Test
-    void cadastrarComReserva_DeveCadastrarEmprestimo() {
-        configurarCadastroComReserva();
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertNotNull(emprestimoService.cadastrarComReserva(dto));
-
+    void protegeExemplarReservado() {
+        when(reservas.countByLivro_IdAndStatusAndDataReservaAfter(eq(10L), eq(StatusReserva.ATIVA), any())).thenReturn(1L);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarSemReserva(dto(5)));
+    }
+    
+    @Test
+    void atendeReservaEAssociaEmprestimo() {
+        Reserva r = Fixtures.reserva(40, leitor, livro);
+        when(reservas.findById(40L)).thenReturn(Optional.of(r));
+        var resposta = service.cadastrarComReserva(new CriarEmprestimoComReservaDTO(40L, 20L, 5L));
+        assertEquals(StatusReserva.ATENDIDA, r.getStatus());
+        assertEquals(40L, resposta.id_reserva());
+        assertSame(r, r.getEmprestimo().getReserva());
         assertEquals(StatusExemplar.EMPRESTADO, exemplar.getStatus());
-
-        verify(emprestimoRepository).save(any(Emprestimo.class));
     }
-
+    
     @Test
-    void cadastrarComReserva_DeveRejeitarReservaInexistente() {
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
+    void rejeitaReservaVencida() {
+        Reserva r = Fixtures.reserva(40, leitor, livro);
+        r.setDataReserva(Fixtures.agora().minusHours(49));
+        when(reservas.findById(40L)).thenReturn(Optional.of(r));
+        assertThrows(RequestValidationException.class, ()->service.cadastrarComReserva(new CriarEmprestimoComReservaDTO(40L, 20L, 5L)));
     }
-
+    
     @Test
-    void cadastrarComReserva_DeveRejeitarReservaNaoAtiva() {
-        Reserva reserva = criarReserva();
-        reserva.setStatus(StatusReserva.CANCELADA);
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(reserva));
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
+    void rejeitaExemplarDeOutroLivro() {
+        Reserva r = Fixtures.reserva(40, leitor, Fixtures.livro(11));
+        when(reservas.findById(40L)).thenReturn(Optional.of(r));
+        assertThrows(RequestValidationException.class, ()->service.cadastrarComReserva(new CriarEmprestimoComReservaDTO(40L, 20L, 5L)));
     }
-
+    
     @Test
-    void cadastrarComReserva_DeveRejeitarUsuarioSemDadosLeitor() {
-        Reserva reserva = criarReserva();
-        reserva.getUsuario().setDadosLeitor(null);
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(reserva));
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarUsuarioBloqueado() {
-        dadosLeitor.setBloqueio(true);
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarLimiteDeEmprestimos() {
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(3L);
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarExemplarInexistente() {
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarExemplarDeOutroLivro() {
-        Livro outroLivro = new Livro();
-        outroLivro.setId(2L);
-        outroLivro.setTitulo("Outro Livro");
-
-        exemplar.setLivro(outroLivro);
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarExemplarIndisponivel() {
-        exemplar.setStatus(StatusExemplar.EMPRESTADO);
-
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    @Test
-    void cadastrarComReserva_DeveRejeitarLivroJaEmprestado() {
-        when(reservaRepository.findById(1L))
-                .thenReturn(Optional.of(criarReserva()));
-
-        when(emprestimoRepository.countByUsuario_IdAndStatus(
-                1L, StatusEmprestimo.EM_ANDAMENTO
-        )).thenReturn(0L);
-
-        when(exemplarRepository.findById(1L))
-                .thenReturn(Optional.of(exemplar));
-
-        when(emprestimoRepository
-                .existsByUsuario_IdAndExemplar_Livro_IdAndStatus(
-                        1L, 1L, StatusEmprestimo.EM_ANDAMENTO
-                )).thenReturn(true);
-
-        CriarEmprestimoComReservaDTO dto =
-                new CriarEmprestimoComReservaDTO(1L, 1L, 7L);
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.cadastrarComReserva(dto));
-    }
-
-    // -------------------------------------------------------
-    // DEVOLVER
-    // -------------------------------------------------------
-
-    @Test
-    void devolver_DeveRegistrarDevolucao() {
-        Emprestimo emprestimo = criarEmprestimo();
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertNotNull(emprestimoService.devolver(1L));
-
-        assertEquals(StatusEmprestimo.CONCLUIDO, emprestimo.getStatus());
+    void devolveNoPrazo() {
+        Emprestimo e = aberto();
+        service.devolver(99L);
+        assertEquals(StatusEmprestimo.CONCLUIDO, e.getStatus());
         assertEquals(StatusExemplar.DISPONIVEL, exemplar.getStatus());
-        assertNotNull(emprestimo.getDataDevolucaoReal());
+        assertNotNull(e.getDataDevolucaoReal());
+        assertFalse(leitor.getDadosLeitor().estaBloqueado());
     }
-
+    
     @Test
-    void devolver_DeveRejeitarEmprestimoInexistente() {
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.devolver(1L));
+    void devolucaoAtrasadaBloqueiaPorSeteDiasInclusivos() {
+        Emprestimo e = aberto();
+        e.setDataPrevisaoDevolucao(Fixtures.agora().minusDays(1));
+        service.devolver(99L);
+        assertTrue(leitor.getDadosLeitor().estaBloqueado());
+        assertEquals(Fixtures.hoje().plusDays(6), leitor.getDadosLeitor().getBloqueioAte());
     }
-
+    
     @Test
-    void devolver_DeveRejeitarEmprestimoJaConcluido() {
-        Emprestimo emprestimo = criarEmprestimo();
-        emprestimo.setStatus(StatusEmprestimo.CONCLUIDO);
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.devolver(1L));
+    void devolucaoNaoEncurtaBloqueioExistente() {
+        Emprestimo e = aberto();
+        e.setStatus(StatusEmprestimo.ATRASADO);
+        LocalDate fim = Fixtures.hoje().plusDays(20);
+        leitor.getDadosLeitor().aplicarBloqueio("Anterior", fim);
+        service.devolver(99L);
+        assertEquals(fim, leitor.getDadosLeitor().getBloqueioAte());
     }
-
-    // -------------------------------------------------------
-    // RENOVAR
-    // -------------------------------------------------------
-
+    
     @Test
-    void renovar_DeveProrrogarDataDeDevolucao() {
-        Emprestimo emprestimo = criarEmprestimo();
-
-        LocalDateTime previsaoOriginal =
-                emprestimo.getDataPrevisaoDevolucao();
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertNotNull(emprestimoService.renovar(1L, 5));
-
-        assertEquals(
-                previsaoOriginal.plusDays(5),
-                emprestimo.getDataPrevisaoDevolucao()
-        );
+    void naoDevolveDuasVezes() {
+        Emprestimo e = aberto();
+        e.setStatus(StatusEmprestimo.CONCLUIDO);
+        assertThrows(RequestValidationException.class, ()->service.devolver(99L));
     }
-
+    
     @Test
-    void renovar_DeveRejeitarEmprestimoInexistente() {
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.renovar(1L, 5));
+    void renovaEmprestimoProprio() {
+        Emprestimo e = aberto();
+        Fixtures.autenticar(usuarios, leitor);
+        LocalDateTime antes = e.getDataPrevisaoDevolucao();
+        service.renovar(99L, 5);
+        assertEquals(antes.plusDays(5), e.getDataPrevisaoDevolucao());
+        assertEquals(1, e.getQuantidadeRenovacoes());
     }
-
+    
     @Test
-    void renovar_DeveRejeitarEmprestimoConcluido() {
-        Emprestimo emprestimo = criarEmprestimo();
-        emprestimo.setStatus(StatusEmprestimo.CONCLUIDO);
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.renovar(1L, 5));
+    void rejeitaRenovacaoAlheia() {
+        aberto();
+        Fixtures.autenticar(usuarios, Fixtures.usuario(3, TipoUsuario.LEITOR));
+        assertThrows(AccessDeniedException.class, ()->service.renovar(99L, 5));
     }
-
+    
     @Test
-    void renovar_DeveRejeitarQuantidadeDeDiasNegativa() {
-        Emprestimo emprestimo = criarEmprestimo();
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.renovar(1L, -5));
+    void rejeitaTerceiraRenovacao() {
+        Emprestimo e = aberto();
+        e.setQuantidadeRenovacoes(2);
+        assertThrows(RequestValidationException.class, ()->service.renovar(99L, 5));
     }
-
+    
     @Test
-    void renovar_DeveRejeitarQuantidadeDeDiasIgualAZero() {
-        Emprestimo emprestimo = criarEmprestimo();
-
-        when(emprestimoRepository.findById(1L))
-                .thenReturn(Optional.of(emprestimo));
-
-        assertThrows(RuntimeException.class,
-                () -> emprestimoService.renovar(1L, 0));
+    void rejeitaPrazoTotalAcimaDeSessentaDias() {
+        Emprestimo e = aberto();
+        e.setDataEmprestimo(Fixtures.agora().minusDays(30));
+        e.setDataPrevisaoDevolucao(Fixtures.agora().plusDays(29));
+        assertThrows(RequestValidationException.class, ()->service.renovar(99L, 5));
+    }
+    
+    @Test
+    void rejeitaRenovacaoQuandoOutroReservou() {
+        aberto();
+        when(reservas.existsByLivro_IdAndStatusAndUsuario_IdUsuarioNotAndDataReservaAfter(eq(10L), eq(StatusReserva.ATIVA), eq(1L), any())).thenReturn(true);
+        assertThrows(RequestValidationException.class, ()->service.renovar(99L, 5));
+    }
+    
+    @Test
+    void agendaAtualizacaoDeAtrasos() {
+        service.atualizarEmprestimosAtrasados();
+        verify(emprestimos).atualizarStatusAtrasados(eq(StatusEmprestimo.EM_ANDAMENTO), eq(StatusEmprestimo.ATRASADO), any());
     }
 }

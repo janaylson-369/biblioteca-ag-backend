@@ -6,13 +6,18 @@ import jakarta.validation.constraints.Size;
 
 public record AtualizarUsuarioDTO(
 
-        @Pattern(regexp = ".*\\S.*", message = "O campo não pode estar vazio")
-        @Size(max = 255, message = "campo deve ter menos de 255 caracteres")
+        @Pattern(regexp = "(?s).*\\S.*", message = "O nome não pode ficar em branco.")
+        @Size(max = 100, message = "O nome deve ter no máximo 100 caracteres.")
         String nome,
 
-        @Size(max = 20, message = "campo deve ter menos de 20 caracteres.")
+        @Size(min = 1, max = 20, message = "O telefone deve ter entre 1 e 20 caracteres.")
+        @Pattern(regexp = "(?s).*\\S.*", message = "O telefone não pode ficar em branco.")
         String telefone,
 
-        @Email(message = "campo deve ser preenchido com um email.")
-        String email) {
+        @Pattern(regexp = "(?s).*\\S.*", message = "O e-mail não pode ficar em branco.")
+        @Size(max = 255, message = "O e-mail deve ter no máximo 255 caracteres.")
+        @Email(message = "Informe um e-mail válido.")
+        String email
+
+) {
 }

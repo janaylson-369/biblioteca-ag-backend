@@ -1,526 +1,130 @@
-
 package br.gov.biblioteca_ag_backend.service;
 
-import br.gov.biblioteca_ag_backend.dto.usuario.*;
-import br.gov.biblioteca_ag_backend.enums.TipoUsuario;
-import br.gov.biblioteca_ag_backend.exceptions.RequestValidationException;
-import br.gov.biblioteca_ag_backend.exceptions.ResourceNotFoundException;
-import br.gov.biblioteca_ag_backend.model.DadosLeitor;
-import br.gov.biblioteca_ag_backend.model.Usuario;
-import br.gov.biblioteca_ag_backend.repository.DadosLeitorRepository;
-import br.gov.biblioteca_ag_backend.repository.EmprestimoRepository;
-import br.gov.biblioteca_ag_backend.repository.ReservaRepository;
-import br.gov.biblioteca_ag_backend.repository.UsuarioRepository;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import org.springframework.security.crypto.password.PasswordEncoder;
-
-import java.util.List;
-import java.util.Optional;
-
+import br.gov.biblioteca_ag_backend.model.*;
+import br.gov.biblioteca_ag_backend.enums.*;
+import br.gov.biblioteca_ag_backend.exceptions.*;
+import br.gov.biblioteca_ag_backend.repository.*;
+import br.gov.biblioteca_ag_backend.security.UsuarioUserDetails;
+import br.gov.biblioteca_ag_backend.support.Fixtures;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.*;
+import java.time.*;
+import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.*;
+import br.gov.biblioteca_ag_backend.dto.usuario.*;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
-@ExtendWith(MockitoExtension.class)
 class UsuarioServiceTest {
-
-    @Mock
-    private UsuarioRepository usuarioRepository;
-
-    @Mock
-    private DadosLeitorRepository dadosLeitorRepository;
-
-    @Mock
-    private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private EmprestimoRepository emprestimoRepository;
-
-    @Mock
-    private ReservaRepository reservaRepository;
-
-    @InjectMocks
-    private UsuarioService usuarioService;
-
-    private Usuario usuario;
-
+    UsuarioRepository usuarios;
+    DadosLeitorRepository dados;
+    PasswordEncoder encoder;
+    UsuarioService service;
+    Usuario leitor;
+    
     @BeforeEach
-    void setUp() {
-        usuario = new Usuario(
-                "Gabriel",
-                "83999999999",
-                "gabriel@email.com",
-                "senhaHash"
-        );
-
-        usuario.setId(1L);
-        usuario.setTipoUsuario(TipoUsuario.LEITOR);
+    void preparar() {
+        usuarios = mock(UsuarioRepository.class);
+        dados = mock(DadosLeitorRepository.class);
+        encoder = mock(PasswordEncoder.class);
+        service = new UsuarioService(usuarios, dados, encoder);
+        leitor = Fixtures.usuario(1, TipoUsuario.LEITOR);
+        Fixtures.autenticar(usuarios, leitor);
+        when(usuarios.findById(1L)).thenReturn(Optional.of(leitor));
     }
-
-    // =========================
-    // LISTAR TODOS
-    // =========================
-
-    @Test
-    void deveListarTodosUsuarios() {
-
-        Usuario outro = new Usuario(
-                "Maria",
-                "83988888888",
-                "maria@email.com",
-                "hash"
-        );
-
-        outro.setId(2L);
-
-        when(usuarioRepository.findAll())
-                .thenReturn(List.of(usuario, outro));
-
-        List<UsuarioRespostaDTO> resultado =
-                usuarioService.listarTodos();
-
-        assertEquals(2, resultado.size());
-        assertEquals("Gabriel", resultado.get(0).nome());
-        assertEquals("Maria", resultado.get(1).nome());
-
-        verify(usuarioRepository).findAll();
+    
+    @AfterEach
+    void limpar() {
+        SecurityContextHolder.clearContext();
     }
-
-    @Test
-    void deveRetornarListaVaziaQuandoNaoExistiremUsuarios() {
-
-        when(usuarioRepository.findAll())
-                .thenReturn(List.of());
-
-        List<UsuarioRespostaDTO> resultado =
-                usuarioService.listarTodos();
-
-        assertTrue(resultado.isEmpty());
+    
+    CriarUsuarioDTO dto(String senha) {
+        return new CriarUsuarioDTO("Novo", null, "novo@example.test", senha);
     }
-
-    // =========================
-    // BUSCAR POR ID
-    // =========================
-
+    
     @Test
-    void deveBuscarUsuarioPorId() {
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        UsuarioResumoDTO resultado =
-                usuarioService.buscarPorId(1L);
-
-        assertEquals(1L, resultado.id());
-        assertEquals("Gabriel", resultado.nome());
-        assertEquals("gabriel@email.com", resultado.email());
-
-        verify(usuarioRepository).findById(1L);
+    void cadastraLeitorComHash() {
+        when(encoder.encode("senha123")).thenReturn("hash-novo");
+        when(usuarios.save(any(Usuario.class))).thenAnswer((i)->i.getArgument(0));
+        var resposta = service.cadastrar(dto("senha123"));
+        assertEquals(TipoUsuario.LEITOR, resposta.tipoUsuario());
+        assertTrue(resposta.ativo());
+        var captor = org.mockito.ArgumentCaptor.forClass(Usuario.class);
+        verify(usuarios).save(captor.capture());
+        assertEquals("hash-novo", captor.getValue().getSenhaHash());
     }
-
+    
     @Test
-    void deveLancarExcecaoAoBuscarUsuarioInexistente() {
-
-        when(usuarioRepository.findById(99L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> usuarioService.buscarPorId(99L)
-        );
+    void rejeitaEmailDuplicado() {
+        when(usuarios.existsByEmail("novo@example.test")).thenReturn(true);
+        assertThrows(ResourceAlreadyExistsException.class, ()->service.cadastrar(dto("senha123")));
+        verify(encoder, never()).encode(any());
     }
-
-    // =========================
-    // CADASTRAR
-    // =========================
-
+    
     @Test
-    void deveCadastrarUsuarioComoLeitor() {
-
-        CriarUsuarioDTO dto = new CriarUsuarioDTO(
-                "Gabriel",
-                "83999999999",
-                "gabriel@email.com",
-                "senha123"
-        );
-
-        when(usuarioRepository.existsByEmail(dto.email()))
-                .thenReturn(false);
-
-        when(passwordEncoder.encode(dto.senha_normal()))
-                .thenReturn("senhaCodificada");
-
-        when(usuarioRepository.save(any(Usuario.class)))
-                .thenAnswer(invocation -> {
-                    Usuario salvo = invocation.getArgument(0);
-                    salvo.setId(1L);
-                    return salvo;
-                });
-
-        UsuarioRespostaDTO resultado =
-                usuarioService.cadastrar(dto);
-
-        assertEquals(1L, resultado.id());
-        assertEquals("Gabriel", resultado.nome());
-        assertEquals("gabriel@email.com", resultado.email());
-
-        verify(passwordEncoder).encode("senha123");
-
-        verify(usuarioRepository).save(argThat(u ->
-                u.getNome().equals("Gabriel") &&
-                        u.getEmail().equals("gabriel@email.com") &&
-                        u.getSenha_hash().equals("senhaCodificada") &&
-                        u.getTipoUsuario() == TipoUsuario.LEITOR
-        ));
+    void rejeitaSenhaCurta() {
+        assertThrows(RequestValidationException.class, ()->service.cadastrar(dto("1234")));
     }
-
+    
     @Test
-    void naoDeveCadastrarUsuarioComEmailDuplicado() {
-
-        CriarUsuarioDTO dto = new CriarUsuarioDTO(
-                "Gabriel",
-                "83999999999",
-                "gabriel@email.com",
-                "senha123"
-        );
-
-        when(usuarioRepository.existsByEmail(dto.email()))
-                .thenReturn(true);
-
-        assertThrows(
-                RequestValidationException.class,
-                () -> usuarioService.cadastrar(dto)
-        );
-
-        verify(usuarioRepository, never()).save(any());
-        verifyNoInteractions(passwordEncoder);
+    void rejeitaSenhaMultibyteMaiorQue72Bytes() {
+        assertThrows(RequestValidationException.class, ()->service.cadastrar(dto("\u00e1".repeat(37))));
     }
-
+    
     @Test
-    void deveCadastrarUsuarioSemEmail() {
-
-        CriarUsuarioDTO dto = new CriarUsuarioDTO(
-                "Gabriel",
-                "83999999999",
-                null,
-                "senha123"
-        );
-
-        when(passwordEncoder.encode(dto.senha_normal()))
-                .thenReturn("senhaCodificada");
-
-        when(usuarioRepository.save(any(Usuario.class)))
-                .thenAnswer(invocation -> {
-                    Usuario salvo = invocation.getArgument(0);
-                    salvo.setId(1L);
-                    return salvo;
-                });
-
-        UsuarioRespostaDTO resultado =
-                usuarioService.cadastrar(dto);
-
-        assertNull(resultado.email());
-
-        verify(usuarioRepository, never()).existsByEmail(any());
-        verify(usuarioRepository).save(any(Usuario.class));
+    void leitorConsultaProprioCadastro() {
+        assertEquals(1L, service.buscarPorId(1L).id());
     }
-
-    // =========================
-    // ATUALIZAR COMPLETO - PUT
-    // =========================
-
+    
     @Test
-    void deveAtualizarUsuarioCompleto() {
-
-        AtualizarUsuarioCompletoDTO dto =
-                new AtualizarUsuarioCompletoDTO(
-                        "Gabriel Atualizado",
-                        "83988888888",
-                        "novo@email.com"
-                );
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(usuarioRepository.existsByEmailAndIdNot(
-                dto.email(), 1L
-        )).thenReturn(false);
-
-        UsuarioRespostaDTO resultado =
-                usuarioService.atualizarCompleto(1L, dto);
-
-        assertEquals("Gabriel Atualizado", usuario.getNome());
-        assertEquals("83988888888", usuario.getTelefone());
-        assertEquals("novo@email.com", usuario.getEmail());
-
-        assertEquals("Gabriel Atualizado", resultado.nome());
-
-        verify(usuarioRepository, never()).save(any());
+    void leitorNaoConsultaOutroCadastro() {
+        assertThrows(AccessDeniedException.class, ()->service.buscarPorId(2L));
+        verify(usuarios, never()).findById(2L);
     }
-
+    
     @Test
-    void naoDeveAtualizarCompletoComEmailDuplicado() {
-
-        AtualizarUsuarioCompletoDTO dto =
-                new AtualizarUsuarioCompletoDTO(
-                        "Gabriel",
-                        "83999999999",
-                        "outro@email.com"
-                );
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(usuarioRepository.existsByEmailAndIdNot(
-                dto.email(), 1L
-        )).thenReturn(true);
-
-        assertThrows(
-                RequestValidationException.class,
-                () -> usuarioService.atualizarCompleto(1L, dto)
-        );
-
-        assertEquals("Gabriel", usuario.getNome());
+    void contaDesativadaNaoConsulta() {
+        leitor.setAtivo(false);
+        assertThrows(AccessDeniedException.class, ()->service.buscarPorId(1L));
     }
-
+    
     @Test
-    void deveLancarExcecaoAoAtualizarUsuarioInexistente() {
-
-        when(usuarioRepository.findById(99L))
-                .thenReturn(Optional.empty());
-
-        AtualizarUsuarioCompletoDTO dto =
-                new AtualizarUsuarioCompletoDTO(
-                        "Gabriel",
-                        null,
-                        null
-                );
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> usuarioService.atualizarCompleto(99L, dto)
-        );
+    void bibliotecarioNaoGerenciaAdmin() {
+        Fixtures.autenticar(usuarios, Fixtures.usuario(2, TipoUsuario.BIBLIOTECARIO));
+        Usuario admin = Fixtures.usuario(3, TipoUsuario.ADMIN);
+        when(usuarios.findById(3L)).thenReturn(Optional.of(admin));
+        assertThrows(AccessDeniedException.class, ()->service.excluir(3L));
+        verify(usuarios, never()).delete(any());
     }
-
-    // =========================
-    // ATUALIZAR PARCIALMENTE - PATCH
-    // =========================
-
+    
     @Test
-    void deveAtualizarSomenteCamposInformados() {
-
-        AtualizarUsuarioDTO dto = new AtualizarUsuarioDTO(
-                "Novo Nome",
-                null,
-                null
-        );
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        UsuarioRespostaDTO resultado =
-                usuarioService.atualizar(1L, dto);
-
-        assertEquals("Novo Nome", usuario.getNome());
-
-        assertEquals("83999999999", usuario.getTelefone());
-        assertEquals("gabriel@email.com", usuario.getEmail());
-
-        assertEquals("Novo Nome", resultado.nome());
-
-        verify(usuarioRepository, never()).save(any());
+    void senhaAtualIncorretaNaoAlteraHash() {
+        assertThrows(RequestValidationException.class, ()->service.alterarSenha("errada", "novaSenha"));
+        assertEquals("hash-ficticio", leitor.getSenhaHash());
     }
-
+    
     @Test
-    void deveAtualizarEmailNoPatch() {
-
-        AtualizarUsuarioDTO dto = new AtualizarUsuarioDTO(
-                null,
-                null,
-                "novo@email.com"
-        );
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(usuarioRepository.existsByEmailAndIdNot(
-                dto.email(), 1L
-        )).thenReturn(false);
-
-        usuarioService.atualizar(1L, dto);
-
-        assertEquals("novo@email.com", usuario.getEmail());
+    void rejeitaReutilizacaoDaSenha() {
+        when(encoder.matches("senha123", "hash-ficticio")).thenReturn(true);
+        assertThrows(RequestValidationException.class, ()->service.alterarSenha("senha123", "senha123"));
     }
-
+    
     @Test
-    void naoDeveAtualizarEmailComDuplicidadeNoPatch() {
-
-        AtualizarUsuarioDTO dto = new AtualizarUsuarioDTO(
-                null,
-                null,
-                "outro@email.com"
-        );
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(usuarioRepository.existsByEmailAndIdNot(
-                dto.email(), 1L
-        )).thenReturn(true);
-
-        assertThrows(
-                RequestValidationException.class,
-                () -> usuarioService.atualizar(1L, dto)
-        );
-
-        assertEquals("gabriel@email.com", usuario.getEmail());
+    void trocaSenhaComHashNovo() {
+        when(encoder.matches("antiga", "hash-ficticio")).thenReturn(true);
+        when(encoder.encode("novaSenha")).thenReturn("hash-novo");
+        service.alterarSenha("antiga", "novaSenha");
+        assertEquals("hash-novo", leitor.getSenhaHash());
     }
-
+    
     @Test
-    void deveManterTodosOsCamposQuandoPatchReceberNulos() {
-
-        AtualizarUsuarioDTO dto =
-                new AtualizarUsuarioDTO(null, null, null);
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        UsuarioRespostaDTO resultado =
-                usuarioService.atualizar(1L, dto);
-
-        assertEquals("Gabriel", resultado.nome());
-        assertEquals("83999999999", resultado.telefone());
-        assertEquals("gabriel@email.com", resultado.email());
-
-        verify(usuarioRepository, never())
-                .existsByEmailAndIdNot(any(), any());
-
-        verify(usuarioRepository, never()).save(any());
-    }
-
-    @Test
-    void deveLancarExcecaoAoAtualizarUsuarioInexistenteNoPatch() {
-
-        when(usuarioRepository.findById(99L))
-                .thenReturn(Optional.empty());
-
-        AtualizarUsuarioDTO dto =
-                new AtualizarUsuarioDTO("Novo Nome", null, null);
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> usuarioService.atualizar(99L, dto)
-        );
-    }
-
-    // =========================
-    // EXCLUIR
-    // =========================
-
-    @Test
-    void deveExcluirUsuarioSemRelacionamentos() {
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        when(reservaRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        usuarioService.excluir(1L);
-
-        verify(usuarioRepository).delete(usuario);
-        verify(dadosLeitorRepository, never()).delete(any());
-    }
-
-    @Test
-    void deveExcluirDadosLeitorAntesDeExcluirUsuario() {
-
-        DadosLeitor dadosLeitor = mock(DadosLeitor.class);
-        usuario.setDadosLeitor(dadosLeitor);
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        when(reservaRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        usuarioService.excluir(1L);
-
-        var ordem = inOrder(
-                dadosLeitorRepository,
-                usuarioRepository
-        );
-
-        ordem.verify(dadosLeitorRepository).delete(dadosLeitor);
-        ordem.verify(usuarioRepository).delete(usuario);
-    }
-
-    @Test
-    void naoDeveExcluirUsuarioComEmprestimos() {
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.existsByUsuario_Id(1L))
-                .thenReturn(true);
-
-        when(reservaRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        assertThrows(
-                RequestValidationException.class,
-                () -> usuarioService.excluir(1L)
-        );
-
-        verify(usuarioRepository, never()).delete(any());
-        verify(dadosLeitorRepository, never()).delete(any());
-    }
-
-    @Test
-    void naoDeveExcluirUsuarioComReservas() {
-
-        when(usuarioRepository.findById(1L))
-                .thenReturn(Optional.of(usuario));
-
-        when(emprestimoRepository.existsByUsuario_Id(1L))
-                .thenReturn(false);
-
-        when(reservaRepository.existsByUsuario_Id(1L))
-                .thenReturn(true);
-
-        assertThrows(
-                RequestValidationException.class,
-                () -> usuarioService.excluir(1L)
-        );
-
-        verify(usuarioRepository, never()).delete(any());
-        verify(dadosLeitorRepository, never()).delete(any());
-    }
-
-    @Test
-    void deveLancarExcecaoAoExcluirUsuarioInexistente() {
-
-        when(usuarioRepository.findById(99L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> usuarioService.excluir(99L)
-        );
-
-        verify(usuarioRepository, never()).delete(any());
+    void usuarioDesconhecidoNaoAutentica() {
+        assertThrows(UsernameNotFoundException.class, ()->service.loadUserByUsername("ausente@example.test"));
     }
 }

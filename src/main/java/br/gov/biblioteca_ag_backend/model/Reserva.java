@@ -1,22 +1,30 @@
 package br.gov.biblioteca_ag_backend.model;
 
 import br.gov.biblioteca_ag_backend.enums.StatusReserva;
+import br.gov.biblioteca_ag_backend.exceptions.RequestValidationException;
+
 import jakarta.persistence.*;
+
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "tb_reservas")
+@Table(name = "reserva")
 public class Reserva {
+
+    private static final ZoneId FUSO_HORARIO =
+            ZoneId.of("America/Fortaleza");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_reserva")
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -31,7 +39,8 @@ public class Reserva {
     private Usuario usuario;
 
     @Column(nullable = false)
-    private LocalDateTime dataReserva = LocalDateTime.now();
+    private LocalDateTime dataReserva =
+            LocalDateTime.now(FUSO_HORARIO);
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
@@ -43,14 +52,44 @@ public class Reserva {
     }
 
     public void cancelar() {
-        setStatus(StatusReserva.CANCELADA);
+
+        validarReservaAtiva();
+
+        this.status = StatusReserva.CANCELADA;
     }
 
     public void marcarAtendida() {
-        setStatus(StatusReserva.ATENDIDA);
+
+        validarReservaAtiva();
+
+        this.status = StatusReserva.ATENDIDA;
+    }
+
+    public void expirar() {
+
+        validarReservaAtiva();
+
+        this.status = StatusReserva.EXPIRADA;
     }
 
     public boolean verificarExpiracao() {
-        return (status == StatusReserva.EXPIRADA);
+
+        return this.status == StatusReserva.EXPIRADA;
+    }
+
+    public boolean estaAtiva() {
+
+        return this.status == StatusReserva.ATIVA;
+    }
+
+    private void validarReservaAtiva() {
+
+        if (!estaAtiva()) {
+
+            throw new RequestValidationException(
+                    "status",
+                    "A operação exige uma reserva ativa."
+            );
+        }
     }
 }

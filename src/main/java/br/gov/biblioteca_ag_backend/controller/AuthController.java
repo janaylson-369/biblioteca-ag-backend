@@ -2,57 +2,46 @@ package br.gov.biblioteca_ag_backend.controller;
 
 import br.gov.biblioteca_ag_backend.dto.autenticacao.AutenticacaoDTO;
 import br.gov.biblioteca_ag_backend.dto.autenticacao.TokenDTO;
-import br.gov.biblioteca_ag_backend.model.Usuario;
-import br.gov.biblioteca_ag_backend.repository.UsuarioRepository;
-import br.gov.biblioteca_ag_backend.security.UsuarioUserDetails;
-import br.gov.biblioteca_ag_backend.service.TokenService;
+import br.gov.biblioteca_ag_backend.service.AutenticacaoService;
+import br.gov.biblioteca_ag_backend.service.LoginRateLimitService;
 import br.gov.biblioteca_ag_backend.validation.RequestValidator;
-import jakarta.transaction.Transactional;
-import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
-import java.util.Objects;
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
-    private final AuthenticationManager authenticationManager;
-    private final TokenService tokenService;
-    private final UsuarioRepository usuarioRepository;
+    private final AutenticacaoService autenticacaoService;
+    private final LoginRateLimitService loginRateLimitService;
     private final RequestValidator requestValidator;
 
-    public AuthController(AuthenticationManager authenticationManager,
-                          TokenService tokenService,
-                          UsuarioRepository usuarioRepository,
-                          RequestValidator requestValidator) {
-        this.authenticationManager = authenticationManager;
-        this.tokenService = tokenService;
-        this.usuarioRepository = usuarioRepository;
+    public AuthController(
+            AutenticacaoService autenticacaoService,
+            LoginRateLimitService loginRateLimitService,
+            RequestValidator requestValidator
+    ) {
+        this.autenticacaoService = autenticacaoService;
+        this.loginRateLimitService = loginRateLimitService;
         this.requestValidator = requestValidator;
     }
 
     @PostMapping("/login")
-    @Transactional
-    public ResponseEntity<TokenDTO> login(@RequestBody AutenticacaoDTO dados) {
+    public ResponseEntity<TokenDTO> login(
+            @RequestBody AutenticacaoDTO dados,
+            HttpServletRequest request
+    ) {
         requestValidator.validar(dados);
 
-        var usernamePassword = new UsernamePasswordAuthenticationToken(dados.email(), dados.senha());
-        Authentication auth = this.authenticationManager.authenticate(usernamePassword);
+        LoginRateLimitService.Tentativa tentativa = loginRateLimitService
+                .registrarTentativa(request.getRemoteAddr(), dados.email());
 
-        UsuarioUserDetails userDetails = (UsuarioUserDetails) Objects.requireNonNull(auth.getPrincipal());
-        Usuario usuario = userDetails.getUsuario();
+        // A transação só começa depois de uma tentativa ser admitida.
+        TokenDTO token = autenticacaoService.autenticar(dados);
 
-        usuario.setUltimoAcessoEm(LocalDateTime.now());
-        usuarioRepository.save(usuario);
-
-        String token = tokenService.gerarToken(userDetails);
-
-        return ResponseEntity.ok(new TokenDTO(token));
+        // A chamada retorna após o commit da transação do service.
+        loginRateLimitService.registrarSucesso(tentativa);
+        return ResponseEntity.ok(token);
     }
 }

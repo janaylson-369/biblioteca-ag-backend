@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public record DadosLeitorResumoDTO(
+
         LocalDate dataNascimento,
         boolean menorDeDozeAnos,
         String logradouro,
@@ -18,21 +19,26 @@ public record DadosLeitorResumoDTO(
         boolean bloqueado,
         String motivoBloqueio,
         LocalDate bloqueadoAte
+
 ) {
-    public static DadosLeitorResumoDTO fromEntity(DadosLeitor d) {
+
+    public static DadosLeitorResumoDTO fromEntity(
+            DadosLeitor dadosLeitor
+    ) {
+
         return new DadosLeitorResumoDTO(
-                d.getDataNascimento(),
-                d.isMenorDeDozeAnos(),
-                d.getLogradouro(),
-                d.getNumero(),
-                d.getComplemento(),
-                d.getBairro(),
-                d.getNomeResponsavel(),
-                d.getContatoResponsavel(),
-                d.getConsentimentoResponsavelEm(),
-                d.estaBloqueado(),
-                d.getMotivoBloqueio(),
-                d.getBloqueioAte()
+                dadosLeitor.getDataNascimento(),
+                dadosLeitor.isMenorDeDozeAnos(),
+                dadosLeitor.getLogradouro(),
+                dadosLeitor.getNumero(),
+                dadosLeitor.getComplemento(),
+                dadosLeitor.getBairro(),
+                dadosLeitor.getNomeResponsavel(),
+                dadosLeitor.getContatoResponsavel(),
+                dadosLeitor.getConsentimentoResponsavelEm(),
+                dadosLeitor.estaBloqueado(),
+                dadosLeitor.getMotivoBloqueio(),
+                dadosLeitor.getBloqueioAte()
         );
     }
 }

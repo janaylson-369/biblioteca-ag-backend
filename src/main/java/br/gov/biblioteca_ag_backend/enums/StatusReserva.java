@@ -4,6 +4,7 @@ import lombok.Getter;
 
 @Getter
 public enum StatusReserva {
+
     ATIVA(1),
     ATENDIDA(2),
     CANCELADA(3),
@@ -14,5 +15,4 @@ public enum StatusReserva {
     StatusReserva(int numeroReserva) {
         this.numeroReserva = numeroReserva;
     }
-
 }

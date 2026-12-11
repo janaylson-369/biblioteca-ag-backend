@@ -1,365 +1,108 @@
 package br.gov.biblioteca_ag_backend.service;
 
-import br.gov.biblioteca_ag_backend.dto.dadosLeitor.AtualizarDadosLeitorDTO;
-import br.gov.biblioteca_ag_backend.dto.dadosLeitor.CriarDadosLeitorDTO;
-import br.gov.biblioteca_ag_backend.dto.dadosLeitor.DadosLeitorCompletoDTO;
-import br.gov.biblioteca_ag_backend.exceptions.ResourceAlreadyExistsException;
-import br.gov.biblioteca_ag_backend.exceptions.ResourceNotFoundException;
-import br.gov.biblioteca_ag_backend.model.DadosLeitor;
-import br.gov.biblioteca_ag_backend.model.Usuario;
-import br.gov.biblioteca_ag_backend.repository.DadosLeitorRepository;
-import br.gov.biblioteca_ag_backend.repository.UsuarioRepository;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.time.LocalDate;
-import java.util.Optional;
-
+import br.gov.biblioteca_ag_backend.model.*;
+import br.gov.biblioteca_ag_backend.enums.*;
+import br.gov.biblioteca_ag_backend.exceptions.*;
+import br.gov.biblioteca_ag_backend.repository.*;
+import br.gov.biblioteca_ag_backend.security.UsuarioUserDetails;
+import br.gov.biblioteca_ag_backend.support.Fixtures;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.*;
+import java.time.*;
+import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.*;
+import br.gov.biblioteca_ag_backend.dto.dadosLeitor.*;
 
-@ExtendWith(MockitoExtension.class)
 class DadosLeitorServiceTest {
-
-    @Mock
-    private DadosLeitorRepository dadosLeitorRepository;
-
-    @Mock
-    private UsuarioRepository usuarioRepository;
-
-    @InjectMocks
-    private DadosLeitorService dadosLeitorService;
-
-    // --------------------------------------------------
-    // CADASTRAR
-    // --------------------------------------------------
-
+    UsuarioRepository usuarios;
+    DadosLeitorRepository dados;
+    DadosLeitorService service;
+    Usuario leitor;
+    
+    @BeforeEach
+    void preparar() {
+        usuarios = mock(UsuarioRepository.class);
+        dados = mock(DadosLeitorRepository.class);
+        service = new DadosLeitorService(dados, usuarios);
+        leitor = Fixtures.usuario(1, TipoUsuario.LEITOR);
+        Fixtures.autenticar(usuarios, leitor);
+        when(usuarios.findById(1L)).thenReturn(Optional.of(leitor));
+        when(dados.save(any(DadosLeitor.class))).thenAnswer((i)->i.getArgument(0));
+    }
+    
+    @AfterEach
+    void limpar() {
+        SecurityContextHolder.clearContext();
+    }
+    
+    CriarDadosLeitorDTO dto(String nome, String contato, Boolean consentimento) {
+        return new CriarDadosLeitorDTO(Fixtures.hoje().minusYears(25), null, null, null, null, nome, contato, consentimento);
+    }
+    
     @Test
-    void cadastrarDadosComSucesso() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        CriarDadosLeitorDTO dto = new CriarDadosLeitorDTO(
-                LocalDate.of(2000, 5, 10),
-                "Rua A",
-                "123",
-                "Casa",
-                "Centro"
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        when(dadosLeitorRepository.existsByUsuario_Id(id))
-                .thenReturn(false);
-
-        when(dadosLeitorRepository.save(any(DadosLeitor.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        DadosLeitorCompletoDTO resposta =
-                dadosLeitorService.cadastrarDados(id, dto);
-
-        assertNotNull(resposta);
-        assertEquals(id, resposta.id_usuario());
-        assertEquals("Gabriel", resposta.nome());
-
-        assertEquals(
-                LocalDate.of(2000, 5, 10),
-                resposta.dadosLeitor().dataNascimento()
-        );
-
-        assertEquals("Rua A", resposta.dadosLeitor().logradouro());
-
-        assertNotNull(usuario.getDadosLeitor());
-
-        verify(usuarioRepository).findById(id);
-        verify(dadosLeitorRepository).existsByUsuario_Id(id);
-        verify(dadosLeitorRepository).save(any(DadosLeitor.class));
+    void cadastraDadosDeAdulto() {
+        leitor.setDadosLeitor(null);
+        service.cadastrarDados(1L, dto(null, null, false));
+        assertNotNull(leitor.getDadosLeitor());
+        assertSame(leitor, leitor.getDadosLeitor().getUsuario());
     }
-
+    
     @Test
-    void cadastrarDadosUsuarioInexistente() {
-
-        Long id = 1L;
-
-        CriarDadosLeitorDTO dto = new CriarDadosLeitorDTO(
-                LocalDate.of(2000, 5, 10),
-                "Rua A",
-                "123",
-                null,
-                "Centro"
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> dadosLeitorService.cadastrarDados(id, dto)
-        );
-
-        verify(dadosLeitorRepository, never())
-                .save(any(DadosLeitor.class));
+    void impedeCadastroDuplicado() {
+        assertThrows(ResourceAlreadyExistsException.class, ()->service.cadastrarDados(1L, dto(null, null, false)));
+        verify(dados, never()).save(any());
     }
-
+    
     @Test
-    void cadastrarDadosQuandoJaExistemDadosLeitor() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        CriarDadosLeitorDTO dto = new CriarDadosLeitorDTO(
-                LocalDate.of(2000, 5, 10),
-                "Rua A",
-                "123",
-                null,
-                "Centro"
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        when(dadosLeitorRepository.existsByUsuario_Id(id))
-                .thenReturn(true);
-
-        assertThrows(
-                ResourceAlreadyExistsException.class,
-                () -> dadosLeitorService.cadastrarDados(id, dto)
-        );
-
-        verify(dadosLeitorRepository, never())
-                .save(any(DadosLeitor.class));
+    void impedeAcessoDeOutroLeitor() {
+        assertThrows(AccessDeniedException.class, ()->service.buscarPorUsuarioId(2L));
     }
-
-    // --------------------------------------------------
-    // BUSCAR
-    // --------------------------------------------------
-
+    
     @Test
-    void buscarPorUsuarioIdComSucesso() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        DadosLeitor dados = criarDadosLeitor(usuario);
-
-        usuario.setDadosLeitor(dados);
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        DadosLeitorCompletoDTO resposta =
-                dadosLeitorService.buscarPorUsuarioId(id);
-
-        assertNotNull(resposta);
-        assertEquals(id, resposta.id_usuario());
-        assertEquals("Gabriel", resposta.nome());
-
-        assertEquals(
-                LocalDate.of(2000, 5, 10),
-                resposta.dadosLeitor().dataNascimento()
-        );
-
-        assertEquals("Centro", resposta.dadosLeitor().bairro());
-
-        verify(usuarioRepository).findById(id);
+    void exigeNomeQuandoConsentimentoInformado() {
+        leitor.setDadosLeitor(null);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarDados(1L, dto(null, "contato", true)));
     }
-
+    
     @Test
-    void buscarPorUsuarioIdQuandoUsuarioNaoExiste() {
-
-        Long id = 1L;
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> dadosLeitorService.buscarPorUsuarioId(id)
-        );
+    void exigeContatoQuandoConsentimentoInformado() {
+        leitor.setDadosLeitor(null);
+        assertThrows(RequestValidationException.class, ()->service.cadastrarDados(1L, dto("Respons\u00e1vel", null, true)));
     }
-
+    
     @Test
-    void buscarPorUsuarioIdQuandoNaoExistemDadosLeitor() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> dadosLeitorService.buscarPorUsuarioId(id)
-        );
+    void registraConsentimento() {
+        leitor.setDadosLeitor(null);
+        service.cadastrarDados(1L, dto("Respons\u00e1vel", "contato", true));
+        assertNotNull(leitor.getDadosLeitor().getConsentimentoResponsavelEm());
     }
-
-    // --------------------------------------------------
-    // ATUALIZAR
-    // --------------------------------------------------
-
+    
     @Test
-    void atualizarDadosComSucesso() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        DadosLeitor dados = criarDadosLeitor(usuario);
-
-        usuario.setDadosLeitor(dados);
-
-        AtualizarDadosLeitorDTO dto = new AtualizarDadosLeitorDTO(
-                LocalDate.of(2001, 8, 15),
-                "Rua B",
-                "456",
-                "Apartamento",
-                "Bairro Novo"
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        DadosLeitorCompletoDTO resposta =
-                dadosLeitorService.atualizar(id, dto);
-
-        assertNotNull(resposta);
-
-        assertEquals(
-                LocalDate.of(2001, 8, 15),
-                dados.getDataNascimento()
-        );
-
-        assertEquals("Rua B", dados.getLogradouro());
-        assertEquals("456", dados.getNumero());
-        assertEquals("Apartamento", dados.getComplemento());
-        assertEquals("Bairro Novo", dados.getBairro());
-
-        verify(usuarioRepository).findById(id);
-
-        verify(dadosLeitorRepository, never())
-                .save(any(DadosLeitor.class));
+    void invalidaConsentimentoQuandoResponsavelMuda() {
+        DadosLeitor d = leitor.getDadosLeitor();
+        d.setNomeResponsavel("Anterior");
+        d.setConsentimentoResponsavelEm(Fixtures.agora());
+        service.atualizar(1L, new AtualizarDadosLeitorDTO(null, null, null, null, null, "Novo", null));
+        assertNull(d.getConsentimentoResponsavelEm());
     }
-
+    
     @Test
-    void atualizarDadosParcialmente() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        DadosLeitor dados = criarDadosLeitor(usuario);
-
-        usuario.setDadosLeitor(dados);
-
-        AtualizarDadosLeitorDTO dto = new AtualizarDadosLeitorDTO(
-                null,
-                "Rua Atualizada",
-                null,
-                null,
-                null
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        DadosLeitorCompletoDTO resposta =
-                dadosLeitorService.atualizar(id, dto);
-
-        assertNotNull(resposta);
-
-        assertEquals("Rua Atualizada", dados.getLogradouro());
-
-        // Os campos não enviados devem permanecer iguais.
-        assertEquals("123", dados.getNumero());
-        assertEquals("Casa", dados.getComplemento());
-        assertEquals("Centro", dados.getBairro());
-
-        assertEquals(
-                LocalDate.of(2000, 5, 10),
-                dados.getDataNascimento()
-        );
+    void rejeitaBloqueioComDataPassada() {
+        assertThrows(RequestValidationException.class, ()->service.aplicarBloqueio(1L, "Motivo", Fixtures.hoje().minusDays(1)));
     }
-
+    
     @Test
-    void atualizarDadosQuandoUsuarioNaoExiste() {
-
-        Long id = 1L;
-
-        AtualizarDadosLeitorDTO dto = new AtualizarDadosLeitorDTO(
-                null,
-                "Rua B",
-                null,
-                null,
-                null
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> dadosLeitorService.atualizar(id, dto)
-        );
-    }
-
-    @Test
-    void atualizarDadosQuandoUsuarioNaoPossuiDadosLeitor() {
-
-        Long id = 1L;
-
-        Usuario usuario = criarUsuario(id);
-
-        AtualizarDadosLeitorDTO dto = new AtualizarDadosLeitorDTO(
-                null,
-                "Rua B",
-                null,
-                null,
-                null
-        );
-
-        when(usuarioRepository.findById(id))
-                .thenReturn(Optional.of(usuario));
-
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> dadosLeitorService.atualizar(id, dto)
-        );
-    }
-
-    // --------------------------------------------------
-    // MÉTODOS AUXILIARES
-    // --------------------------------------------------
-
-    private Usuario criarUsuario(Long id) {
-
-        Usuario usuario = new Usuario();
-
-        usuario.setId(id);
-        usuario.setNome("Gabriel");
-        usuario.setTelefone("83999999999");
-        usuario.setEmail("gabriel@email.com");
-
-        return usuario;
-    }
-
-    private DadosLeitor criarDadosLeitor(Usuario usuario) {
-
-        return new DadosLeitor(
-                usuario,
-                LocalDate.of(2000, 5, 10),
-                "Rua A",
-                "123",
-                "Casa",
-                "Centro"
-        );
+    void aplicaERemoveBloqueio() {
+        Fixtures.autenticar(usuarios, Fixtures.usuario(2, TipoUsuario.ADMIN));
+        service.aplicarBloqueio(1L, "Motivo", Fixtures.hoje());
+        assertTrue(leitor.getDadosLeitor().estaBloqueado());
+        service.removerBloqueio(1L);
+        assertFalse(leitor.getDadosLeitor().estaBloqueado());
     }
 }
